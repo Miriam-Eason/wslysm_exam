@@ -6,22 +6,24 @@
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
 <title>考试管理 · 课程导航版</title>
-<link rel="stylesheet" href="./assets/base.css">
-<link rel="stylesheet" href="./assets/b2.css">
-<link rel="stylesheet" href="./assets/exam.css">
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/exam.css?v=20261118-5">
 </head>
 <body>
 <div class="app-shell">
   <div class="nav-scrim" id="navScrim"></div>
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="exams">
     <div class="brand">
       <img src="./assets/school-logo.png" alt="无锡旅游商贸助考宝">
       <button class="drawer-close" id="navClose" type="button" aria-label="关闭导航"><span data-icon="x"></span></button>
     </div>
     <nav class="side-nav" aria-label="教师导航">
-      <a class="side-link" href="#" data-demo-link><span data-icon="grid"></span>仪表盘</a>
-      <a class="side-link" href="#" data-demo-link><span data-icon="users"></span>班级管理</a>
+      <a class="side-link" href="./teacher-dashboard.html"><span data-icon="grid"></span>仪表盘</a>
+      <a class="side-link" href="./teacher-classes.html"><span data-icon="users"></span>班级管理</a>
       <a class="side-link" href="./dir-2-v2.html"><span data-icon="book"></span>题库管理</a>
+      <a class="side-link" href="./paper-management.html"><span data-icon="layers"></span>试卷管理</a>
       <a class="side-link active" href="./exam-management.html"><span data-icon="file"></span>考试管理</a>
     </nav>
     <div class="side-footer">
@@ -32,8 +34,13 @@
           <div class="user-role">酒店管理系 · 教师</div>
         </div>
       </div>
-      <button class="side-action" type="button" data-toast="演示中不处理密码修改">修改密码</button>
-      <button class="side-action signout" type="button" data-toast="演示中不执行退出登录">退出登录</button>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px" aria-label="快捷切换体验身份">
+        <a class="side-action" style="height:32px;font-size:12px;background:var(--primary-soft);color:var(--primary)" href="./teacher-dashboard.html">教师端</a>
+        <a class="side-action" style="height:32px;font-size:12px" href="./admin-dashboard.html">超管端</a>
+        <a class="side-action" style="height:32px;font-size:12px" href="./student-home.html">学生端</a>
+      </div>
+      <button class="side-action" type="button" data-account-action="pwd">修改密码</button>
+      <button class="side-action signout" type="button" data-account-action="signout">退出登录</button>
     </div>
   </aside>
 
@@ -49,7 +56,6 @@
         <div class="title-line">
           <h1>考试管理</h1>
           <span class="count-label"><span id="activeCount">156</span> 个进行中<span class="count-secondary"> · <span id="archivedCount">13</span> 个已下架</span></span>
-          <span class="demo-tag">方案 B · 考试延伸</span>
         </div>
         <div class="page-actions">
           <a class="button primary" id="newExamButton" href="./exam-create.html" aria-label="新建考试/练习"><span data-icon="plus"></span><span class="new-label">新建考试/练习</span></a>
@@ -118,16 +124,47 @@
 <div class="command-popover" id="commandPopover" role="listbox"></div>
 
 <div class="exam-more-menu menu-popover" id="examMoreMenu" role="menu">
-  <button class="menu-item" type="button" data-exam-more="open"><span data-icon="file"></span>查看试卷</button>
-  <button class="menu-item" type="button" data-exam-more="copy"><span data-icon="share"></span>复制考试</button>
+  <button class="menu-item" type="button" data-exam-more="stats"><span data-icon="barChart"></span>成绩统计</button>
+  <button class="menu-item" type="button" data-exam-more="open"><span data-icon="file"></span>查看/编辑试卷</button>
+  <button class="menu-item" type="button" data-exam-more="copy"><span data-icon="copy"></span>复制考试（克隆快照）</button>
   <div class="menu-separator"></div>
-  <button class="menu-item danger" type="button" data-exam-more="delete"><span data-icon="trash"></span>删除考试</button>
+  <button class="menu-item" type="button" id="menuToggleArchiveBtn" data-exam-more="archive"><span data-icon="trash"></span><span id="menuArchiveText">下架/删除考试</span></button>
 </div>
+
+<dialog id="copyExamDialog">
+  <form id="copyExamForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">复制考试（克隆快照）</h2>
+      <button class="dialog-close" type="button" data-close-dialog="copyExamDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-note">将完整克隆原卷的题目快照与分值，快速发布给新班级或重设截止时间。</p>
+      <div class="field">
+        <label for="copyExamNameInput">新考试/练习名称</label>
+        <input id="copyExamNameInput" required maxlength="100">
+      </div>
+      <div class="field">
+        <label>参与班级</label>
+        <div id="copyExamClasses" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </div>
+      <div class="field">
+        <label for="copyExamDeadlineInput">截止时间（可选）</label>
+        <input id="copyExamDeadlineInput" type="datetime-local">
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="copyExamDialog">取消</button>
+      <button class="button primary" type="submit">确认复制发布</button>
+    </div>
+  </form>
+</dialog>
 
 <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 
-<script src="./assets/demo-data.js"></script>
-<script src="./assets/exam-data.js"></script>
-<script src="./assets/exam.js"></script>
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script src="./assets/exam.js?v=20261118-5"></script>
 </body>
 </html>

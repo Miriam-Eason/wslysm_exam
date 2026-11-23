@@ -639,7 +639,7 @@
   .quota-head, .quota-row { grid-template-columns: minmax(0, 1fr) 54px 76px; gap: 7px; padding-inline: 9px; }
   .quota-row input { width: 64px; }
   .compose-actions { flex-wrap: wrap; }
-  .preview-item { grid-template-columns: 22px 38px minmax(0, 1fr) 48px; gap: 6px; }
+  .preview-item { grid-template-columns: 22px 38px minmax(0, 1fr) 48px auto; gap: 6px; }
   .preview-point { display: none; }
   .preview-name { font-size: 11px; }
   .class-grid, .review-grid { grid-template-columns: 1fr; }
@@ -676,4 +676,88 @@
   .pick-bank-name { font-size: 13px; }
   .compose-detail { padding: 10px; }
   .selected-bank-total { align-items: flex-start; }
+}
+
+/* Stage 1 双轨组卷 & 单题微调增强样式 */
+.source-track-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+.source-track-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid #d7dee9;
+  border-radius: 11px;
+  background: #fbfcff;
+  padding: 12px 14px;
+  color: var(--muted);
+  cursor: pointer;
+  text-align: left;
+}
+.source-track-btn.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-deep);
+}
+.source-track-btn strong { display: block; font-size: 14px; color: var(--text); }
+.source-track-btn.active strong { color: var(--primary-deep); }
+.source-track-btn span { display: block; margin-top: 2px; font-size: 12px; }
+
+.paper-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+.paper-pick-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid #d8e0eb;
+  border-radius: 11px;
+  background: white;
+  padding: 12px 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.paper-pick-card:hover { border-color: #9ec5ef; background: #fafcff; }
+.paper-pick-card.selected { border-color: var(--primary); background: var(--primary-soft); }
+
+.save-paper-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  border: 1px solid #dce5f2;
+  border-radius: 10px;
+  background: #f8fbff;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.preview-item {
+  grid-template-columns: 24px 42px minmax(0, 1fr) 90px 46px auto;
+}
+.preview-item-actions { display: flex; gap: 4px; }
+.preview-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  border: 1px solid #d7dee9;
+  border-radius: 6px;
+  background: white;
+  padding: 0 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+}
+.preview-mini-btn:hover { border-color: var(--primary); color: var(--primary-deep); }
+.preview-mini-btn.danger:hover { border-color: var(--danger); color: var(--danger); }
+
+@media (max-width: 640px) {
+  .source-track-tabs { grid-template-columns: 1fr; }
 }

@@ -217,8 +217,9 @@
   .stats-page { gap: 15px; }
   .stats-mobile-head { display: flex; }
   .stats-back, .stats-kicker { display: none; }
-  .stats-heading { align-items: flex-start; flex-direction: column; gap: 8px; }
-  .stats-heading-actions { display: none; }
+  .stats-heading { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .stats-heading-actions { display: flex; width: 100%; }
+  .stats-heading-actions .filter-select { flex: 1; }
   .stats-title { font-size: 23px; }
   .stats-sub { margin-top: 7px; font-size: 12.5px; }
   .stats-jump {
@@ -279,4 +280,58 @@
   .kpi-value { font-size: 22px; }
   .kpi-sub { font-size: 12px; }
   .student-submit-mobile { font-size: 12px; }
+}
+
+.stats-student-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.option-rates-box {
+  margin: 10px 0 0 36px;
+  border-radius: 10px;
+  background: #f8faff;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.option-rate-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 110px 44px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.option-key-dot {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-high);
+  color: var(--muted);
+  font-weight: 700;
+}
+.option-key-dot.correct { background: var(--success); color: white; }
+.option-rate-bar { height: 6px; border-radius: 99px; background: var(--surface-high); overflow: hidden; }
+.option-rate-fill { height: 100%; border-radius: inherit; background: #8c98ad; }
+.option-rate-fill.correct { background: var(--success); }
+.q-expand-toggle {
+  margin: 7px 0 0 36px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--primary-deep);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .option-rates-box { margin-left: 0; }
+  .option-rate-row { grid-template-columns: 20px minmax(0, 1fr) 72px 38px; }
+  .q-expand-toggle { margin-left: 36px; }
 }

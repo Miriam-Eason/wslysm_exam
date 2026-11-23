@@ -9,7 +9,15 @@
     icon,
     normalize,
   } = window.DEMO;
-  const { exams, classes, now, statusOf, classNames } = window.EXAM_DEMO;
+  const { now, statusOf } = window.EXAM_DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE ? STORE.get() : null;
+  const exams = storeState ? storeState.exams : window.EXAM_DEMO.exams;
+  const classes = storeState ? storeState.classes : window.EXAM_DEMO.classes;
+  function classNames(exam) {
+    return exam.classIds.map((id) => classes.find((item) => item.id === id)?.name).filter(Boolean);
+  }
+  const knownSubjects = STORE ? STORE.getKnownSubjects() : subjects;
 
   document.querySelectorAll("[data-icon]").forEach((node) => {
     node.innerHTML = icon(node.dataset.icon, 16);
@@ -26,8 +34,6 @@
     { value: "EXAM", label: "考试" },
     { value: "PRACTICE", label: "练习" },
   ];
-  const activeTotal = exams.filter((exam) => statusOf(exam) !== "archived").length;
-  const archivedTotal = exams.filter((exam) => statusOf(exam) === "archived").length;
 
   let status = "all";
   let classId = "";
@@ -39,6 +45,7 @@
   let openMenuType = null;
   let openMenuTrigger = null;
   let moreExamId = null;
+  let copyExamSource = null;
   const pageSize = 8;
 
   const els = {
@@ -146,7 +153,7 @@
   function subjectCounts() {
     const rows = matchingBeforeSubject();
     const result = { all: rows.length };
-    for (const name of subjects) {
+    for (const name of knownSubjects) {
       result[name] = rows.filter((exam) => exam.subject === name).length;
     }
     return result;
@@ -358,6 +365,8 @@
     const statusLabel = statusDefs.find((item) => item.value === status)?.label || "全部";
     const classItem = classOf(classId);
 
+    const activeTotal = exams.filter((exam) => statusOf(exam) !== "archived").length;
+    const archivedTotal = exams.filter((exam) => statusOf(exam) === "archived").length;
     els.activeCount.textContent = String(activeTotal);
     els.archivedCount.textContent = String(archivedTotal);
     els.searchBox.classList.toggle("has-query", Boolean(query));
@@ -564,6 +573,14 @@
 
   function openMoreMenu(button, examId) {
     moreExamId = examId;
+    const exam = exams.find((item) => item.id === examId);
+    const archiveBtn = document.getElementById("menuToggleArchiveBtn");
+    const archiveText = document.getElementById("menuArchiveText");
+    if (exam && archiveBtn && archiveText) {
+      const archived = statusOf(exam) === "archived";
+      archiveBtn.classList.toggle("danger", !archived);
+      archiveText.textContent = archived ? "恢复上架" : (exam.attemptCount > 0 ? "下架（软删除）" : "删除考试");
+    }
     els.moreMenu.classList.add("open");
     const rect = button.getBoundingClientRect();
     const menuRect = els.moreMenu.getBoundingClientRect();
@@ -573,6 +590,21 @@
     els.moreMenu.style.left = `${left}px`;
     els.moreMenu.style.top = `${Math.max(10, top)}px`;
     els.moreMenu.querySelector(".menu-item").focus();
+  }
+
+  function openCopyDialog(exam) {
+    copyExamSource = exam;
+    const dialog = document.getElementById("copyExamDialog");
+    document.getElementById("copyExamNameInput").value = `${exam.name}（副本）`;
+    document.getElementById("copyExamDeadlineInput").value = exam.deadline ? exam.deadline.slice(0, 16) : "";
+    document.getElementById("copyExamClasses").innerHTML = classes.map((c) => `
+      <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">
+        <input type="checkbox" value="${c.id}" ${exam.classIds.includes(c.id) ? "checked" : ""}>
+        <span>${escapeHtml(c.name)}</span>
+      </label>
+    `).join("");
+    dialog.showModal();
+    document.body.classList.add("modal-open");
   }
 
   function closeMoreMenu() {
@@ -691,8 +723,7 @@
       const exam = exams.find((item) => item.id === Number(action.dataset.id));
       if (!exam) return;
       if (action.dataset.examAction === "view") {
-        if (window.innerWidth <= 860) openExamStats(exam);
-        else toast(`演示中会进入「${exam.name}」的试卷详情`);
+        window.location.href = `./exam-detail.html?id=${exam.id}`;
       }
       if (action.dataset.examAction === "stats") openExamStats(exam);
       if (action.dataset.examAction === "more") {
@@ -704,7 +735,7 @@
     }
 
     const row = event.target.closest(".exam-row");
-    if (row && window.innerWidth <= 860) {
+    if (row && window.innerWidth <= 860 && !event.target.closest("[data-exam-action]")) {
       const exam = exams.find((item) => item.id === Number(row.dataset.examId));
       if (exam) openExamStats(exam);
       return;
@@ -715,10 +746,34 @@
       const exam = exams.find((item) => item.id === moreExamId);
       closeMoreMenu();
       if (exam) {
-        if (moreAction.dataset.examMore === "delete") toast(`删除「${exam.name}」需要接入现有软删除流程`);
-        else if (moreAction.dataset.examMore === "copy") toast(`演示中会复制「${exam.name}」`);
-        else toast(`演示中会进入「${exam.name}」的试卷详情`);
+        const cmd = moreAction.dataset.examMore;
+        if (cmd === "stats") openExamStats(exam);
+        else if (cmd === "open") window.location.href = `./exam-detail.html?id=${exam.id}`;
+        else if (cmd === "copy") openCopyDialog(exam);
+        else if (cmd === "archive") {
+          if (statusOf(exam) === "archived") {
+            exam.archived = false;
+            exam.deletedAt = null;
+            toast(`已恢复上架「${exam.name}」`);
+          } else if (exam.attemptCount > 0) {
+            exam.archived = true;
+            exam.deletedAt = new Date().toISOString();
+            toast(`已下架「${exam.name}」（有作答记录，已软删除保留成绩）`);
+          } else {
+            const idx = exams.findIndex((x) => x.id === exam.id);
+            if (idx !== -1) exams.splice(idx, 1);
+            toast(`已删除「${exam.name}」`);
+          }
+          STORE?.save();
+          render();
+        }
       }
+      return;
+    }
+
+    const closeBtn = event.target.closest("[data-close-dialog]");
+    if (closeBtn) {
+      document.getElementById(closeBtn.dataset.closeDialog)?.close();
       return;
     }
 
@@ -778,6 +833,39 @@
     if (openMenuType) closeCommandMenu();
     closeMoreMenu();
   }, true);
+
+  document.getElementById("copyExamForm")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!copyExamSource) return;
+    const newName = document.getElementById("copyExamNameInput").value.trim();
+    const checkedClasses = [...document.querySelectorAll("#copyExamClasses input:checked")].map((cb) => Number(cb.value));
+    if (!newName || !checkedClasses.length) {
+      toast("请填写名称并至少选择一个班级");
+      return;
+    }
+    const deadlineVal = document.getElementById("copyExamDeadlineInput").value;
+    exams.unshift({
+      ...copyExamSource,
+      id: Math.max(0, ...exams.map((x) => x.id)) + 1,
+      name: newName,
+      classIds: checkedClasses,
+      attemptCount: 0,
+      deadline: deadlineVal ? new Date(deadlineVal).toISOString() : null,
+      createdAt: new Date().toISOString(),
+      archived: false,
+      deletedAt: null,
+    });
+    STORE?.save();
+    document.getElementById("copyExamDialog").close();
+    toast(`已克隆快照发布「${newName}」`);
+    status = "all";
+    page = 1;
+    render();
+  });
+
+  document.getElementById("copyExamDialog")?.addEventListener("close", () => {
+    document.body.classList.remove("modal-open");
+  });
 
   buildFacets();
   syncNavAccessibility();

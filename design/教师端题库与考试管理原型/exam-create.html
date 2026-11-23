@@ -6,18 +6,20 @@
 <meta name="color-scheme" content="light">
 <link rel="icon" href="data:,">
 <title>新建考试/练习 · 无锡旅游商贸助考宝</title>
-<link rel="stylesheet" href="./assets/base.css">
-<link rel="stylesheet" href="./assets/b2.css">
-<link rel="stylesheet" href="./assets/exam-create.css?v=20261106-3">
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/exam-create.css?v=20261118-5">
 </head>
 <body>
 <div class="app-shell">
   <aside class="sidebar">
     <div class="brand"><img src="./assets/school-logo.png" alt="无锡旅游商贸助考宝"></div>
     <nav class="side-nav" aria-label="教师导航">
-      <a class="side-link" href="#" data-demo-link><span data-icon="grid"></span>仪表盘</a>
-      <a class="side-link" href="#" data-demo-link><span data-icon="users"></span>班级管理</a>
+      <a class="side-link" href="./teacher-dashboard.html"><span data-icon="grid"></span>仪表盘</a>
+      <a class="side-link" href="./teacher-classes.html"><span data-icon="users"></span>班级管理</a>
       <a class="side-link" href="./dir-2-v2.html"><span data-icon="book"></span>题库管理</a>
+      <a class="side-link" href="./paper-management.html"><span data-icon="layers"></span>试卷管理</a>
       <a class="side-link active" href="./exam-management.html"><span data-icon="file"></span>考试管理</a>
     </nav>
     <div class="side-footer">
@@ -25,8 +27,13 @@
         <div class="avatar">陈</div>
         <div><div class="user-name">陈瑜</div><div class="user-role">酒店管理系 · 教师</div></div>
       </div>
-      <button class="side-action" type="button" data-toast="演示中不处理密码修改">修改密码</button>
-      <button class="side-action signout" type="button" data-toast="演示中不执行退出登录">退出登录</button>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px" aria-label="快捷切换体验身份">
+        <a class="side-action" style="height:32px;font-size:12px;background:var(--primary-soft);color:var(--primary)" href="./teacher-dashboard.html">教师端</a>
+        <a class="side-action" style="height:32px;font-size:12px" href="./admin-dashboard.html">超管端</a>
+        <a class="side-action" style="height:32px;font-size:12px" href="./student-home.html">学生端</a>
+      </div>
+      <button class="side-action" type="button" data-account-action="pwd">修改密码</button>
+      <button class="side-action signout" type="button" data-account-action="signout">退出登录</button>
     </div>
   </aside>
 
@@ -42,9 +49,8 @@
         <div class="create-header-main">
           <a class="create-back" href="./exam-management.html"><span data-icon="chevronLeft"></span>返回考试管理</a>
           <h1 class="create-title">新建考试/练习</h1>
-          <p class="create-subtitle">从题库生成试卷快照，再选择参与班级。</p>
+          <p class="create-subtitle">支持从已有试卷一卷多发，或跨题库抽题并微调生成试卷快照。</p>
         </div>
-        <span class="demo-tag">方案 B · 创建流程</span>
       </header>
 
       <nav class="create-steps" id="createSteps" aria-label="创建步骤"></nav>
@@ -73,8 +79,10 @@
 <div class="toast-region" id="toastRegion" aria-live="polite"></div>
 <div class="rule-select-popover" id="ruleSelectPopover" role="listbox" hidden></div>
 
-<script src="./assets/demo-data.js"></script>
-<script src="./assets/exam-data.js"></script>
-<script src="./assets/exam-create.js?v=20261106-4"></script>
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script src="./assets/exam-create.js?v=20261118-5"></script>
 </body>
 </html>

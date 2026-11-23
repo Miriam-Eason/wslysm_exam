@@ -18,9 +18,34 @@
     node.innerHTML = icon(node.dataset.icon, 16);
   });
 
-  let ownBanks = seedBanks.map((bank) => ({ ...bank }));
-  let sharedBanks = seedSharedBanks.map((bank) => ({ ...bank }));
-  let knownSubjects = [...seedSubjects];
+  const STORE = window.APP_STORE;
+  const storeState = STORE ? STORE.get() : null;
+  let ownBanks = storeState ? storeState.ownBanks : seedBanks.map((bank) => ({ ...bank }));
+  const sharedBanks = storeState ? storeState.sharedBanks : seedSharedBanks.map((bank) => ({ ...bank }));
+  const savedIds = new Set(storeState ? storeState.savedBankIds : sharedBanks.filter((b) => b.saved).map((b) => b.id));
+  const savedPinnedIds = new Set(storeState ? storeState.savedBankPinnedIds : []);
+  const copiedIds = new Set(storeState ? storeState.copiedBankIds : []);
+  let knownSubjects = STORE ? STORE.getKnownSubjects() : [...seedSubjects];
+
+  function persistStore() {
+    if (!STORE || !storeState) return;
+    storeState.ownBanks = ownBanks;
+    storeState.savedBankIds = [...savedIds];
+    storeState.savedBankPinnedIds = [...savedPinnedIds];
+    storeState.copiedBankIds = [...copiedIds];
+    // 同步向学生开放自主刷题的题库列表
+    ownBanks.forEach((b) => {
+      if (!b.subject || !storeState.studentPracticeMeta[b.subject]) return;
+      const meta = storeState.studentPracticeMeta[b.subject];
+      const idx = meta.openBanks.findIndex((ob) => ob.id === b.id);
+      if (b.allowSelfPractice && b.questionCount > 0 && idx === -1 && b.visibility !== "PRIVATE") {
+        meta.openBanks.push({ id: b.id, name: b.name, count: b.questionCount });
+      } else if ((!b.allowSelfPractice || b.visibility === "PRIVATE") && idx !== -1) {
+        meta.openBanks.splice(idx, 1);
+      }
+    });
+    STORE.save();
+  }
   let scope = "own";
   let query = "";
   let subject = "";
@@ -29,12 +54,13 @@
   let page = 1;
   let dialogMode = "create";
   let dialogBankId = null;
+  let dialogVisibility = "DEPARTMENT";
+  let dialogAllowPractice = true;
   let menuBankId = null;
   let deleteBankId = null;
   let openMenuType = null;
   let openMenuTrigger = null;
   let comboActiveIndex = -1;
-  const copiedSharedIds = new Set();
   const pageSize = 10;
   const subjectNameCollator = new Intl.Collator("zh-Hans-CN");
 
@@ -75,6 +101,8 @@
     subjectOptions: document.getElementById("subjectOptions"),
     subjectToggle: document.getElementById("subjectToggle"),
     bankDialogError: document.getElementById("bankDialogError"),
+    bankVisibilityToggle: document.getElementById("bankVisibilityToggle"),
+    bankPracticeToggle: document.getElementById("bankPracticeToggle"),
     bankSubmit: document.getElementById("bankSubmit"),
     deleteDialog: document.getElementById("deleteDialog"),
     deleteNote: document.getElementById("deleteNote"),
@@ -82,8 +110,19 @@
     toastRegion: document.getElementById("toastRegion"),
   };
 
+  function myScopeBanks() {
+    const saved = sharedBanks
+      .filter((b) => savedIds.has(b.id))
+      .map((b) => ({
+        ...b,
+        origin: "saved",
+        pinned: savedPinnedIds.has(b.id),
+      }));
+    return [...saved, ...ownBanks];
+  }
+
   function currentBanks() {
-    return scope === "own" ? ownBanks : sharedBanks;
+    return scope === "own" ? myScopeBanks() : sharedBanks;
   }
 
   function subjectColor(value) {
@@ -128,15 +167,16 @@
   }
 
   function renderScopeState() {
+    const myCount = myScopeBanks().length;
     for (const node of els.scopeCounts) {
-      node.textContent = node.dataset.scopeCount === "own" ? ownBanks.length : sharedBanks.length;
+      node.textContent = node.dataset.scopeCount === "own" ? myCount : sharedBanks.length;
     }
     for (const button of els.scopeButtons) {
       const active = button.dataset.scope === scope;
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", String(active));
     }
-    els.scopeState.textContent = scope === "own" ? "可编辑" : "同系部 · 只读";
+    els.scopeState.textContent = scope === "own" ? "自有 + 已收藏引用" : "同系部 · 只读";
     els.scopeState.style.background = scope === "own" ? "var(--primary-soft)" : "#e7f8f4";
     els.scopeState.style.color = scope === "own" ? "var(--primary-deep)" : "#006f63";
   }
@@ -145,14 +185,15 @@
     const source = filterBanks(currentBanks(), query, "");
     const counts = subjectCountsIgnoringSubjectFilter();
     const visibleSubjects = knownSubjects.filter((name) => counts[name] > 0 || subject === name);
-    const pinnedCount = ownBanks.filter((bank) => bank.pinned).length;
+    const myList = myScopeBanks();
+    const pinnedCount = myList.filter((bank) => bank.pinned).length;
     els.facets.innerHTML = `
       <div class="facet-section-title">范围</div>
       <div class="facet-list">
         <button class="facet-button${scope === "own" ? " active" : ""}" type="button" data-scope="own">
           <span class="facet-icon">${icon("book", 14)}</span>
           <span class="facet-label">我的题库</span>
-          <span class="facet-count">${ownBanks.length}</span>
+          <span class="facet-count">${myList.length}</span>
         </button>
         <button class="facet-button shared${scope === "shared" ? " active" : ""}" type="button" data-scope="shared">
           <span class="facet-icon">${icon("building", 14)}</span>
@@ -209,7 +250,8 @@
 
   function renderRow(bank) {
     if (scope === "shared") {
-      const alreadyAdded = copiedSharedIds.has(bank.id);
+      const isSaved = savedIds.has(bank.id);
+      const isCopied = copiedIds.has(bank.id);
       return `
         <article class="bank-row shared-row" data-bank-id="${bank.id}">
           <div class="owner-avatar" aria-hidden="true">${escapeHtml(bank.ownerName.slice(0, 1))}</div>
@@ -225,8 +267,11 @@
           <div class="row-end">
             <span class="bank-date" title="创建时间">${formatDate(bank.createdAt)}</span>
             <div class="row-actions">
-              <button class="add-shared-button" type="button" data-action="add-shared" data-id="${bank.id}" title="${alreadyAdded ? "已添加到我的题库" : `添加副本到我的题库，来源：${escapeHtml(bank.ownerName)}`}" ${alreadyAdded ? "disabled" : ""}>
-                ${icon(alreadyAdded ? "check" : "plus", 14)}${alreadyAdded ? "已添加" : "添加"}
+              <button class="add-shared-button" type="button" data-action="save-shared" data-id="${bank.id}" title="${isSaved ? "取消收藏引用" : "收藏引用到我的题库，原库更新同步且可直接组卷"}" ${isSaved ? 'style="border-color:#d3dbe6;background:#f4f7fb;color:#414755"' : ""}>
+                ${icon(isSaved ? "check" : "bookmark", 14)}${isSaved ? "已收藏" : "收藏"}
+              </button>
+              <button class="manage-button" type="button" data-action="copy-shared" data-id="${bank.id}" title="${isCopied ? "已复制副本到我的题库" : "复制为可独立编辑的个人副本"}" ${isCopied ? "disabled" : ""}>
+                ${icon("copy", 14)}<span class="manage-label">${isCopied ? "已复制" : "复制"}</span>
               </button>
             </div>
           </div>
@@ -234,23 +279,30 @@
       `;
     }
 
+    const isSavedRef = bank.origin === "saved";
     return `
       <article class="bank-row${bank.pinned ? " pinned" : ""}" data-bank-id="${bank.id}">
-        <button class="pin-button${bank.pinned ? " active" : ""}" type="button" data-action="pin" data-id="${bank.id}" aria-label="${bank.pinned ? "取消置顶" : "置顶"} ${escapeHtml(bank.name)}" title="${bank.pinned ? "取消置顶" : "置顶"}">${icon("star", 15)}</button>
+        <button class="pin-button${bank.pinned ? " active" : ""}" type="button" data-action="pin" data-id="${bank.id}" data-origin="${bank.origin}" aria-label="${bank.pinned ? "取消置顶" : "置顶"} ${escapeHtml(bank.name)}" title="${bank.pinned ? "取消置顶" : "置顶"}">${icon("star", 15)}</button>
         <div class="bank-main">
-          <button class="bank-name" type="button" data-action="open" data-id="${bank.id}" title="${escapeHtml(bank.name)}">${highlightedName(bank.name)}</button>
+          <button class="bank-name" type="button" data-action="${isSavedRef ? "preview" : "open"}" data-id="${bank.id}" title="${escapeHtml(bank.name)}">${highlightedName(bank.name)}</button>
           <div class="bank-meta">
             ${subjectChip(bank.subject)}
             <span class="meta-separator"></span>
             <span>${bank.questionCount} 道题</span>
+            ${bank.visibility === "PRIVATE" ? `<span class="pill-badge priv">${icon("lock", 11)}私有</span>` : ""}
+            ${isSavedRef ? `<span class="source-badge">引用自 ${escapeHtml(bank.ownerName)} · 只读</span>` : ""}
             ${bank.copiedFromOwner ? `<span class="source-badge">复制自 ${escapeHtml(bank.copiedFromOwner)}</span>` : ""}
           </div>
         </div>
         <div class="row-end">
           <span class="bank-date" title="创建时间">${formatDate(bank.createdAt)}</span>
           <div class="row-actions">
-            <button class="manage-button" type="button" data-action="open" data-id="${bank.id}" aria-label="管理 ${escapeHtml(bank.name)}"><span class="manage-label">管理</span>${icon("arrow", 14)}</button>
-            <button class="more-button" type="button" data-action="more" data-id="${bank.id}" aria-label="${escapeHtml(bank.name)} 的更多操作">${icon("more", 17)}</button>
+            <button class="manage-button" type="button" data-action="${isSavedRef ? "preview" : "open"}" data-id="${bank.id}" aria-label="${isSavedRef ? "查看" : "管理"} ${escapeHtml(bank.name)}"><span class="manage-label">${isSavedRef ? "查看" : "管理"}</span>${icon("arrow", 14)}</button>
+            ${isSavedRef ? `
+              <button class="more-button" type="button" data-action="unsave" data-id="${bank.id}" title="取消收藏"><span class="sr-only">取消收藏</span>${icon("x", 15)}</button>
+            ` : `
+              <button class="more-button" type="button" data-action="more" data-id="${bank.id}" aria-label="${escapeHtml(bank.name)} 的更多操作">${icon("more", 17)}</button>
+            `}
           </div>
         </div>
       </article>
@@ -402,30 +454,65 @@
     menuBankId = null;
   }
 
-  function togglePin(id) {
+  function togglePin(id, origin = "own") {
+    if (origin === "saved") {
+      if (savedPinnedIds.has(id)) {
+        savedPinnedIds.delete(id);
+        toast("已取消置顶收藏题库");
+      } else {
+        savedPinnedIds.add(id);
+        toast("已置顶收藏题库");
+      }
+      persistStore();
+      render();
+      return;
+    }
     const bank = ownBanks.find((item) => item.id === id);
     if (!bank) return;
     bank.pinned = !bank.pinned;
     toast(bank.pinned ? `已置顶「${bank.name}」` : `已取消置顶「${bank.name}」`);
+    persistStore();
     render();
   }
 
-  function addSharedBank(id) {
+  function toggleSaveShared(id) {
     const bank = sharedBanks.find((item) => item.id === id);
-    if (!bank || copiedSharedIds.has(id)) return;
+    if (!bank) return;
+    if (savedIds.has(id)) {
+      savedIds.delete(id);
+      savedPinnedIds.delete(id);
+      toast(`已从我的题库移除引用「${bank.name}」`);
+    } else {
+      savedIds.add(id);
+      toast(`已收藏引用「${bank.name}」（只读，可直接用于组卷）`);
+    }
+    persistStore();
+    render();
+  }
+
+  function copySharedBank(id) {
+    const bank = sharedBanks.find((item) => item.id === id);
+    if (!bank || copiedIds.has(id)) return;
     const nextId = Math.max(0, ...ownBanks.map((item) => item.id)) + 1;
     ownBanks.unshift({
       ...bank,
       id: nextId,
       ownerName: "陈瑜",
       origin: "own",
+      visibility: "DEPARTMENT",
+      allowSelfPractice: true,
       copiedFromId: bank.id,
       copiedFromOwner: bank.ownerName,
       createdAt: new Date().toISOString().slice(0, 10),
       pinned: false,
     });
-    copiedSharedIds.add(id);
-    toast(`已添加，并复制「${bank.name}」到我的题库`);
+    copiedIds.add(id);
+    if (STORE) {
+      const srcQs = STORE.ensureBankQuestions(bank.id);
+      STORE.get().bankQuestions[nextId] = srcQs.map((q, i) => ({ ...JSON.parse(JSON.stringify(q)), id: nextId * 1000 + i + 1, bankId: nextId }));
+    }
+    persistStore();
+    toast(`已深拷贝「${bank.name}」为个人可编辑副本`);
     render();
   }
 
@@ -490,14 +577,22 @@
     closeSubjectOptions();
   }
 
+  function syncDialogSwitches() {
+    els.bankVisibilityToggle.setAttribute("aria-pressed", String(dialogVisibility === "DEPARTMENT"));
+    els.bankPracticeToggle.setAttribute("aria-pressed", String(dialogAllowPractice));
+  }
+
   function openDialog(mode, bank = null) {
     dialogMode = mode;
     dialogBankId = bank?.id ?? null;
+    dialogVisibility = bank?.visibility || "DEPARTMENT";
+    dialogAllowPractice = bank?.allowSelfPractice ?? true;
     els.bankDialogTitle.textContent = mode === "edit" ? "编辑题库" : "新建题库";
     els.bankSubmit.textContent = mode === "edit" ? "保存" : "创建";
     els.bankNameInput.value = bank?.name ?? "";
     els.bankSubjectInput.value = bank?.subject ?? "";
     els.bankDialogError.classList.remove("show");
+    syncDialogSwitches();
     updateSubjectDot();
     closeSubjectOptions();
     els.bankDialog.showModal();
@@ -624,16 +719,19 @@
     const action = event.target.closest("[data-action]");
     if (action) {
       const id = Number(action.dataset.id);
-      if (action.dataset.action === "pin") togglePin(id);
+      if (action.dataset.action === "pin") togglePin(id, action.dataset.origin || "own");
       if (action.dataset.action === "open") {
-        const bank = ownBanks.find((item) => item.id === id);
-        if (bank) toast(`演示中会进入「${bank.name}」的题目列表`);
+        window.location.href = `./bank-detail.html?id=${id}`;
       }
       if (action.dataset.action === "preview") {
-        const bank = sharedBanks.find((item) => item.id === id);
-        if (bank) toast(`只读预览：${bank.ownerName} 的「${bank.name}」`);
+        window.location.href = `./bank-detail.html?id=${id}&scope=shared`;
       }
-      if (action.dataset.action === "add-shared") addSharedBank(id);
+      if (action.dataset.action === "save-shared" || action.dataset.action === "unsave") {
+        toggleSaveShared(id);
+      }
+      if (action.dataset.action === "copy-shared") {
+        copySharedBank(id);
+      }
       if (action.dataset.action === "more") {
         event.stopPropagation();
         if (menuBankId === id && els.rowMenu.classList.contains("open")) closeRowMenu();
@@ -728,11 +826,14 @@
       if (bank) {
         bank.name = name;
         bank.subject = subjectValue;
-        toast("题库信息已保存");
+        bank.visibility = dialogVisibility;
+        bank.allowSelfPractice = dialogAllowPractice;
+        toast(dialogVisibility === "PRIVATE" ? "题库已设为私有并保存（自动清理他人收藏引用）" : "题库信息已保存");
       }
     } else {
+      const newId = Math.max(0, ...ownBanks.map((bank) => bank.id)) + 1;
       ownBanks.unshift({
-        id: Math.max(0, ...ownBanks.map((bank) => bank.id)) + 1,
+        id: newId,
         name,
         subject: subjectValue,
         questionCount: 0,
@@ -741,12 +842,25 @@
         ownerName: "陈瑜",
         department: "酒店管理系",
         origin: "own",
+        visibility: dialogVisibility,
+        allowSelfPractice: dialogAllowPractice,
       });
+      if (STORE) STORE.get().bankQuestions[newId] = [];
       toast(`已创建「${name}」`);
     }
     els.bankDialog.close();
+    persistStore();
     resetPage();
     render();
+  });
+
+  els.bankVisibilityToggle.addEventListener("click", () => {
+    dialogVisibility = dialogVisibility === "DEPARTMENT" ? "PRIVATE" : "DEPARTMENT";
+    syncDialogSwitches();
+  });
+  els.bankPracticeToggle.addEventListener("click", () => {
+    dialogAllowPractice = !dialogAllowPractice;
+    syncDialogSwitches();
   });
 
   els.bankSubjectInput.addEventListener("focus", openSubjectOptions);
@@ -798,6 +912,7 @@
     if (!bank) return;
     ownBanks = ownBanks.filter((item) => item.id !== deleteBankId);
     els.deleteDialog.close();
+    persistStore();
     toast(`已删除「${bank.name}」`);
     render();
   });

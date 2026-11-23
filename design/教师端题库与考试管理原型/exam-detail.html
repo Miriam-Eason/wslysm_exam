@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>试卷与考试详情 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="exams"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <a class="back-link" href="./exam-management.html"><span data-icon="chevronLeft"></span>返回考试管理</a>
+
+      <div id="archivedBanner" class="bank-detail-banner" style="background:#f4f5f8;border-color:#d5dbe6;color:var(--muted)" hidden>
+        <div><strong>已下架归档</strong> · 学生端不可访问，历史作答数据完整保留，可随时恢复上架。</div>
+        <button class="button small primary" id="restoreExamBtn" type="button"><span data-icon="restore"></span><span>恢复上架</span></button>
+      </div>
+
+      <header class="page-head" style="margin-bottom:18px">
+        <div style="min-width:0">
+          <div class="title-line">
+            <h1 id="examDetailTitle">考试名称</h1>
+            <span class="pill-badge primary" id="examTypePill">考试</span>
+          </div>
+          <div class="meta-strip" id="examDetailMeta"></div>
+        </div>
+        <div class="page-actions" style="flex-wrap:wrap">
+          <a class="button outline" id="goStatsBtn" href="./exam-stats.html?id=12"><span data-icon="barChart"></span><span>成绩统计</span></a>
+          <button class="button outline" id="copyDetailBtn" type="button"><span data-icon="copy"></span><span>复制考试</span></button>
+          <button class="button outline" id="editDetailBtn" type="button"><span data-icon="pencil"></span><span>编辑信息与班级</span></button>
+          <button class="button outline" id="archiveDetailBtn" type="button" style="color:var(--danger);border-color:#f3c4c0"><span data-icon="trash"></span><span>下架</span></button>
+        </div>
+      </header>
+
+      <section class="section-card">
+        <div class="section-card-head">
+          <h2>试卷题目快照</h2>
+          <span style="font-size:12px;color:var(--muted)" id="snapshotSummary">快照内容不受原题库后续增删影响</span>
+        </div>
+        <div id="snapshotQuestions"></div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 编辑考试信息（含班级与科目） -->
+<dialog id="editExamDialog" style="width:min(520px, calc(100vw - 24px))">
+  <form id="editExamForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">编辑考试信息</h2>
+      <button class="dialog-close" type="button" data-close-dialog="editExamDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="edName">名称</label>
+        <input id="edName" required maxlength="100">
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field">
+          <label for="edType">类型</label>
+          <select id="edType">
+            <option value="PRACTICE">练习</option>
+            <option value="EXAM">考试</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="edSubject">所属科目</label>
+          <select id="edSubject"></select>
+        </div>
+      </div>
+      <div class="field">
+        <label>参与班级（支持动态增删）</label>
+        <div id="edClasses" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field">
+          <label for="edDeadline">截止时间（练习同样支持）</label>
+          <input id="edDeadline" type="datetime-local">
+        </div>
+        <div class="field">
+          <label for="edTimeLimit">答题时长（分钟，空=不限）</label>
+          <input id="edTimeLimit" type="number" min="1" placeholder="不限时">
+        </div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="editExamDialog">取消</button>
+      <button class="button primary" type="submit">保存修改</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { SUBJECT_TEMPLATES, escapeHtml, icon } = window.DEMO;
+  const { statusOf } = window.EXAM_DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const exams = storeState.exams;
+  const classes = storeState.classes;
+  const subjects = STORE.getKnownSubjects();
+  function classNames(ex) {
+    return (ex.classIds || []).map((id) => (classes.find((c) => c.id === id) || { name: `班级#${id}` }).name);
+  }
+  const { initShell, showToast, openModal, subjectChipHtml } = window.STAGE_SHELL;
+  initShell();
+
+  const params = new URLSearchParams(window.location.search);
+  const reqId = Number(params.get("id"));
+  const exam = exams.find((e) => e.id === reqId) || exams[0];
+  const TYPE_LABELS = { SINGLE_CHOICE: "单选", MULTIPLE_CHOICE: "多选", TRUE_FALSE: "判断", FILL_BLANK: "填空" };
+
+  if (!storeState.examSnapshots[exam.id]) {
+    const tpl = SUBJECT_TEMPLATES[exam.subject] || SUBJECT_TEMPLATES["烹饪科目组"] || SUBJECT_TEMPLATES["中西面点"];
+    storeState.examSnapshots[exam.id] = Array.from({ length: Math.min(12, exam.questionCount || 10) }, (_, idx) => {
+      const base = tpl[idx % tpl.length];
+      return {
+        id: idx + 1,
+        order: idx + 1,
+        score: base.score || 2,
+        type: base.type,
+        stem: `${base.stem}${idx >= tpl.length ? `（变式 ${Math.floor(idx / tpl.length) + 1}）` : ""}`,
+        options: base.options,
+        answer: base.answer,
+        analysis: base.analysis,
+        sourceBankName: `${exam.subject || "综合"} · 精选章节库`,
+      };
+    });
+    STORE.save();
+  }
+  let snapshotList = storeState.examSnapshots[exam.id];
+
+  function syncStudentMirror() {
+    const idx = storeState.studentExams.findIndex((se) => se.id === exam.id);
+    const hasStuClass = (exam.classIds || []).includes(1) && !exam.archived && !exam.deletedAt;
+    if (hasStuClass) {
+      const deadlineText = exam.deadline ? `${new Date(exam.deadline).getMonth() + 1}月${new Date(exam.deadline).getDate()}日 截止` : "不限截止";
+      const totalSc = snapshotList.reduce((s, q) => s + (q.score || 2), 0) || exam.totalScore || 100;
+      const payload = {
+        id: exam.id,
+        name: exam.name,
+        subject: exam.subject || "未归类",
+        type: exam.type,
+        status: idx >= 0 ? storeState.studentExams[idx].status : "NOT_STARTED",
+        questionCount: snapshotList.length || exam.questionCount,
+        totalScore: totalSc,
+        deadline: exam.deadline || null,
+        deadlineText,
+        urgent: Boolean(exam.deadline),
+        timeLimitMin: exam.timeLimitSec ? Math.round(exam.timeLimitSec / 60) : null,
+        allowRepeat: Boolean(exam.allowRepeat),
+        remaining: idx >= 0 ? storeState.studentExams[idx].remaining : (exam.allowRepeat ? (exam.repeatLimit || 3) : null),
+        completedAt: idx >= 0 ? storeState.studentExams[idx].completedAt : null,
+        score: idx >= 0 ? storeState.studentExams[idx].score : null,
+        attemptCount: idx >= 0 ? storeState.studentExams[idx].attemptCount : 0,
+      };
+      if (idx >= 0) storeState.studentExams[idx] = { ...storeState.studentExams[idx], ...payload };
+      else storeState.studentExams.unshift(payload);
+    } else if (idx >= 0) {
+      storeState.studentExams.splice(idx, 1);
+    }
+  }
+
+  function render() {
+    const st = statusOf(exam);
+    const archived = st === "archived";
+    document.title = `${exam.name} · 试卷详情`;
+    document.getElementById("examDetailTitle").textContent = exam.name;
+    document.getElementById("examTypePill").textContent = exam.type === "EXAM" ? "考试" : "练习";
+    document.getElementById("examTypePill").className = `pill-badge ${exam.type === "EXAM" ? "danger" : "primary"}`;
+    document.getElementById("archivedBanner").hidden = !archived;
+    document.getElementById("archiveDetailBtn").style.display = archived ? "none" : "";
+    document.getElementById("editDetailBtn").style.display = archived ? "none" : "";
+    document.getElementById("goStatsBtn").href = `./exam-stats.html?id=${exam.id}`;
+
+    const totalScore = snapshotList.reduce((s, q) => s + (q.score || 2), 0);
+    const liveSub = storeState.studentSubmissionsByExam && storeState.studentSubmissionsByExam[exam.id];
+    const displayAttempts = exam.attemptCount + (liveSub && exam.attemptCount === 0 ? 1 : 0);
+    document.getElementById("examDetailMeta").innerHTML = `
+      ${subjectChipHtml(exam.subject)}
+      <span>参与班级：<strong>${escapeHtml(classNames(exam).join("、") || "—")}</strong></span>
+      <span>${snapshotList.length} 道快照题 · ${totalScore} 分</span>
+      <span>${displayAttempts} 人已作答</span>
+      <span>截止：${exam.deadline ? new Date(exam.deadline).toLocaleString("zh-CN") : "不限"}</span>
+    `;
+
+    const hasAttempts = displayAttempts > 0;
+    document.getElementById("snapshotSummary").textContent = hasAttempts
+      ? `已有 ${displayAttempts} 人作答 · 题目快照已锁定不可删改（不影响原题库）`
+      : `展示 ${snapshotList.length} 题快照 · 尚未有人作答，可移除微调`;
+    document.getElementById("snapshotQuestions").innerHTML = snapshotList.map((q, idx) => `
+      <div style="display:flex;align-items:flex-start;gap:12px;padding:14px 18px;border-bottom:1px solid rgba(224,226,237,.76)">
+        <span style="display:grid;width:26px;height:26px;place-items:center;border-radius:7px;background:var(--surface-low);font-size:12px;font-weight:700;color:var(--muted)">${idx + 1}</span>
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+            <span class="pill-badge primary">${TYPE_LABELS[q.type] || "单选"}</span>
+            <span class="q-dim-chip">${q.score || 2} 分</span>
+            <span class="source-badge">来源：${escapeHtml(q.sourceBankName || `${exam.subject || "综合"} · 精选库`)}</span>
+          </div>
+          <p style="margin:7px 0 0;font-size:14px;font-weight:550">${escapeHtml(q.stem)}</p>
+        </div>
+        ${(!archived && !hasAttempts) ? `<button class="button small outline" type="button" data-remove-snap="${q.id}" title="从本场未开考快照移除">移除</button>` : ""}
+      </div>
+    `).join("");
+  }
+
+  document.getElementById("snapshotQuestions").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-snap]");
+    if (!btn) return;
+    snapshotList = snapshotList.filter((q) => q.id !== Number(btn.dataset.removeSnap));
+    storeState.examSnapshots[exam.id] = snapshotList;
+    exam.questionCount = snapshotList.length;
+    exam.totalScore = snapshotList.reduce((s, q) => s + (q.score || 2), 0);
+    syncStudentMirror();
+    STORE.save();
+    showToast("已从本试卷快照移除该题（不影响原题库）");
+    render();
+  });
+
+  document.getElementById("editDetailBtn").addEventListener("click", () => {
+    const liveSubjects = STORE.getKnownSubjects();
+    document.getElementById("edName").value = exam.name;
+    document.getElementById("edType").value = exam.type;
+    document.getElementById("edSubject").innerHTML = ['<option value="">未归类</option>', ...liveSubjects.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)].join("");
+    document.getElementById("edSubject").value = exam.subject || "";
+    document.getElementById("edClasses").innerHTML = classes.map((c) => `
+      <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">
+        <input type="checkbox" value="${c.id}" ${exam.classIds.includes(c.id) ? "checked" : ""}>
+        <span>${escapeHtml(c.name)}</span>
+      </label>
+    `).join("");
+    document.getElementById("edDeadline").value = exam.deadline ? exam.deadline.slice(0, 16) : "";
+    document.getElementById("edTimeLimit").value = exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "";
+    openModal(document.getElementById("editExamDialog"));
+  });
+
+  document.getElementById("editExamForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const cls = [...document.querySelectorAll("#edClasses input:checked")].map((cb) => Number(cb.value));
+    if (!cls.length) { showToast("至少保留一个参与班级", "danger"); return; }
+    exam.name = document.getElementById("edName").value.trim();
+    exam.type = document.getElementById("edType").value;
+    exam.subject = document.getElementById("edSubject").value;
+    exam.classIds = cls;
+    const dl = document.getElementById("edDeadline").value;
+    exam.deadline = dl ? new Date(dl).toISOString() : null;
+    const tl = Number(document.getElementById("edTimeLimit").value);
+    exam.timeLimitSec = tl > 0 ? tl * 60 : null;
+    syncStudentMirror();
+    STORE.save();
+    document.getElementById("editExamDialog").close();
+    showToast("考试信息、参与班级与科目已保存");
+    render();
+  });
+
+  document.getElementById("archiveDetailBtn").addEventListener("click", () => {
+    exam.archived = true;
+    exam.deletedAt = new Date().toISOString();
+    syncStudentMirror();
+    STORE.save();
+    showToast("已下架（保留历史成绩与快照）");
+    render();
+  });
+  document.getElementById("restoreExamBtn").addEventListener("click", () => {
+    exam.archived = false;
+    exam.deletedAt = null;
+    syncStudentMirror();
+    STORE.save();
+    showToast("已恢复上架");
+    render();
+  });
+  document.getElementById("copyDetailBtn").addEventListener("click", () => {
+    let dlg = document.getElementById("copyDetailDialog");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "copyDetailDialog";
+      dlg.style.width = "min(460px, calc(100vw - 24px))";
+      dlg.innerHTML = `
+        <form id="copyDetailForm">
+          <div class="dialog-head">
+            <h2 class="dialog-title">复制考试 / 练习（保留题目快照）</h2>
+            <button class="dialog-close" type="button" id="closeCopyDetail">${icon("x", 16)}</button>
+          </div>
+          <div class="dialog-body">
+            <div class="field"><label for="copyDetName">新名称</label><input id="copyDetName" required maxlength="100"></div>
+            <div class="field"><label>目标参与班级</label><div id="copyDetClasses" style="display:flex;flex-wrap:wrap;gap:8px"></div></div>
+          </div>
+          <div class="dialog-footer">
+            <button class="button outline" type="button" id="cancelCopyDetail">取消</button>
+            <button class="button primary" type="submit">确认复制发布</button>
+          </div>
+        </form>
+      `;
+      document.body.appendChild(dlg);
+      document.getElementById("closeCopyDetail").addEventListener("click", () => dlg.close());
+      document.getElementById("cancelCopyDetail").addEventListener("click", () => dlg.close());
+      dlg.addEventListener("close", () => { document.body.classList.remove("modal-open"); });
+      document.getElementById("copyDetailForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const nm = document.getElementById("copyDetName").value.trim();
+        const clsIds = [...document.querySelectorAll("#copyDetClasses input:checked")].map((cb) => Number(cb.value));
+        if (!nm || !clsIds.length) { showToast("请填写名称并至少选择一个班级", "danger"); return; }
+        const newId = storeState.exams.reduce((m, item) => Math.max(m, item.id), 100) + 1;
+        const cloned = {
+          ...exam,
+          id: newId,
+          name: nm,
+          classIds: clsIds,
+          attemptCount: 0,
+          avgScore: null,
+          passRate: null,
+          archived: false,
+          deletedAt: null,
+          createdAt: new Date().toISOString().slice(0, 10),
+        };
+        storeState.exams.unshift(cloned);
+        storeState.examSnapshots[newId] = snapshotList.map((q) => ({ ...q }));
+        if (clsIds.includes(1)) {
+          storeState.studentExams.unshift({
+            id: newId,
+            name: nm,
+            subject: cloned.subject || "未归类",
+            type: cloned.type,
+            status: "NOT_STARTED",
+            questionCount: snapshotList.length || cloned.questionCount,
+            totalScore: cloned.totalScore || 100,
+            deadline: cloned.deadline || null,
+            deadlineText: cloned.deadline ? `${new Date(cloned.deadline).getMonth() + 1}月${new Date(cloned.deadline).getDate()}日 截止` : "不限截止",
+            urgent: Boolean(cloned.deadline),
+            timeLimitMin: cloned.timeLimitSec ? Math.round(cloned.timeLimitSec / 60) : null,
+            allowRepeat: Boolean(cloned.allowRepeat),
+            remaining: cloned.allowRepeat ? (cloned.repeatLimit || 3) : null,
+            completedAt: null,
+            score: null,
+            attemptCount: 0,
+          });
+        }
+        STORE.save();
+        dlg.close();
+        showToast(`已克隆发布「${nm}」（下发 ${clsIds.length} 个班级）`);
+      });
+    }
+    document.getElementById("copyDetName").value = `${exam.name}（平行班复刻）`;
+    document.getElementById("copyDetClasses").innerHTML = classes.map((c) => `
+      <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">
+        <input type="checkbox" value="${c.id}" ${exam.classIds.includes(c.id) ? "checked" : ""}>
+        <span>${escapeHtml(c.name)}</span>
+      </label>
+    `).join("");
+    openModal(dlg);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

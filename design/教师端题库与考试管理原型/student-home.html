@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>练习首页 · 学生端</title>
+<link rel="stylesheet" href="./assets/student.css?v=20261123-1">
+</head>
+<body data-student-page="home">
+<div class="stu-shell">
+  <header class="stu-header">
+    <div class="stu-header-row">
+      <div>
+        <p class="stu-kicker">学生端</p>
+        <h1 class="stu-title" id="stuNameHead">你好，林雨桐</h1>
+      </div>
+      <button class="stu-role-pill" type="button" id="openRoleSwitchBtn">切换视角</button>
+    </div>
+    <div class="stu-segmented" id="homeViewTabs" role="tablist">
+      <button class="stu-seg-btn active" type="button" data-home-view="subjects">按科目</button>
+      <button class="stu-seg-btn" type="button" data-home-view="all">全部 <span id="homeAllBadge">36</span></button>
+    </div>
+  </header>
+
+  <main class="stu-main" id="homeMain"></main>
+
+  <nav class="stu-tabbar" id="stuTabBar" aria-label="学生端底部导航"></nav>
+</div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261123-1"></script>
+<script src="./assets/student.js?v=20261123-1"></script>
+</body>
+</html>

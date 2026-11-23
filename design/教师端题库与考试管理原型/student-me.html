@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>我的 · 学生端</title>
+<link rel="stylesheet" href="./assets/student.css?v=20261123-1">
+</head>
+<body data-student-page="me">
+<div class="stu-shell">
+  <header class="stu-header compact">
+    <div style="display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 8px">
+      <h1 class="stu-title" style="margin:0;font-size:20px">我的</h1>
+      <button type="button" id="openRoleSwitchBtn" class="stu-role-pill" style="cursor:pointer">切换视角</button>
+    </div>
+  </header>
+
+  <main class="stu-main" style="padding-top:24px;padding-bottom:130px;gap:20px">
+    <section class="glass-card" style="padding:32px 20px;display:flex;flex-direction:column;align-items:center;gap:16px">
+      <div id="meAvatar" style="width:80px;height:80px;border-radius:28px;background:linear-gradient(135deg,#007aff 0%,#0058bc 100%);color:#fff;display:grid;place-items:center;font-size:32px;font-weight:700;box-shadow:0 4px 20px rgba(0,122,255,.32)">林</div>
+      <div style="text-align:center">
+        <div id="meName" style="font-size:22px;font-weight:600">林雨桐</div>
+        <div id="meMeta" style="font-size:14px;color:var(--stu-muted);margin-top:4px">学号 202405001 · 24普5</div>
+      </div>
+    </section>
+
+    <section style="display:grid;grid-template-columns:1fr 1fr;gap:12px" id="meStatsGrid"></section>
+
+    <section class="glass-card" style="padding:16px 20px">
+      <p style="margin:0 0 4px;font-size:11px;font-weight:600;letter-spacing:.05em;color:var(--stu-muted)">默认密码</p>
+      <p style="margin:0;font-size:14px;color:var(--stu-text-var);line-height:1.5">
+        如仍使用初始密码 <span style="font-family:ui-monospace,monospace;font-weight:600;color:var(--stu-text)">wxls12345</span>，请及时修改密码或联系老师处理。
+      </p>
+    </section>
+
+    <section style="display:flex;flex-direction:column;gap:12px">
+      <button class="stu-btn outline h14" type="button" id="mePwdBtn">修改密码</button>
+      <a class="stu-btn h14" href="./index.html" style="background:rgba(120,120,128,.12);color:#ff3b30">退出登录</a>
+      <button type="button" id="resetDemoStateBtn" style="background:none;border:0;color:var(--stu-muted);font-size:12px;padding:6px;cursor:pointer">恢复初始演示数据</button>
+    </section>
+  </main>
+
+  <nav class="stu-tabbar" id="stuTabBar" aria-label="学生端底部导航"></nav>
+</div>
+
+<dialog class="sheet-dialog" id="stuPwdDialog">
+  <form id="stuPwdForm">
+    <h2 style="margin:0 0 14px;font-size:18px;font-weight:700">修改登录密码</h2>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <label style="display:block;font-size:12px;color:var(--stu-muted);margin-bottom:4px" for="stuOldPwd">原密码</label>
+        <input id="stuOldPwd" type="password" required placeholder="输入当前密码" style="width:100%;height:42px;border-radius:12px;border:1px solid var(--stu-outline-var);padding:0 12px">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;color:var(--stu-muted);margin-bottom:4px" for="stuNewPwd">新密码（至少 6 位）</label>
+        <input id="stuNewPwd" type="password" required minlength="6" placeholder="至少 6 位字符" style="width:100%;height:42px;border-radius:12px;border:1px solid var(--stu-outline-var);padding:0 12px">
+      </div>
+      <div>
+        <label style="display:block;font-size:12px;color:var(--stu-muted);margin-bottom:4px" for="stuConfPwd">确认新密码</label>
+        <input id="stuConfPwd" type="password" required minlength="6" placeholder="再次输入新密码" style="width:100%;height:42px;border-radius:12px;border:1px solid var(--stu-outline-var);padding:0 12px">
+      </div>
+      <p id="stuPwdErr" style="margin:0;font-size:12.5px;color:#ff3b30" hidden></p>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:18px">
+      <button class="stu-btn outline" type="button" id="stuPwdCancel" style="flex:1">取消</button>
+      <button class="stu-btn primary" type="submit" style="flex:1">确认修改</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261123-1"></script>
+<script src="./assets/student.js?v=20261123-1"></script>
+</body>
+</html>

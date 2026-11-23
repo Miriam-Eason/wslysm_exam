@@ -295,7 +295,8 @@
   .exam-meta > .deadline-note { display: none; }
   .exam-deadline-right { display: inline-flex; }
   .exam-deadline-right .deadline-note { font-size: 12px; }
-  .exam-actions { display: none; }
+  .exam-actions { display: flex; }
+  .exam-actions .text-action { display: none; }
   .exam-attempts-mobile { display: inline-flex; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .exam-row { cursor: pointer; }
 }

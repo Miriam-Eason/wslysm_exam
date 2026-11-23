@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>教师账号管理 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="admin" data-active="teachers"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>教师账号管理</h1>
+          <span class="count-label" id="teacherCountLabel">6 个账号</span>
+        </div>
+        <div class="page-actions">
+          <button class="button primary" id="newTeacherBtn" type="button"><span data-icon="plus"></span><span class="new-label">新建教师</span></button>
+        </div>
+      </header>
+
+      <section class="filter-bar">
+        <label class="search-box" style="min-width:240px;flex:1">
+          <span class="search-icon" data-icon="search"></span>
+          <input id="teacherSearchInput" type="search" placeholder="搜索账号、姓名或系部">
+        </label>
+        <select class="filter-select" id="teacherDeptFilter" aria-label="按系部筛选" style="height:42px"></select>
+      </section>
+
+      <section class="section-card">
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:40px"><input class="check-box" type="checkbox" id="selectAllTeachers"></th>
+                <th>姓名</th>
+                <th>登录账号</th>
+                <th>所属系部</th>
+                <th>角色</th>
+                <th>题库 / 试卷 / 考试</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="teacherTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <div class="batch-bar" id="teacherBatchBar" hidden>
+        <div class="batch-bar-info">已选中 <strong id="tSelectedCount">0</strong> 名教师</div>
+        <div class="batch-bar-actions">
+          <button class="button small primary" id="openTransferBtn" type="button"><span data-icon="building"></span><span>批量划转系部</span></button>
+          <button class="button small ghost" id="clearTeacherSelBtn" type="button">取消选择</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 批量划转系部 -->
+<dialog id="transferDialog">
+  <form id="transferForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">批量划转教师系部</h2>
+      <button class="dialog-close" type="button" data-close-dialog="transferDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="transferDeptSelect">目标系部</label>
+        <select id="transferDeptSelect"></select>
+      </div>
+      <label class="switch-field" style="cursor:pointer">
+        <div class="switch-field-text">
+          <strong>同步迁移名下题库与试卷至新系部</strong>
+          <span>将重绑系部归属并自动清理原系部的他人收藏引用</span>
+        </div>
+        <input class="check-box" type="checkbox" id="migrateResCheck" checked>
+      </label>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="transferDialog">取消</button>
+      <button class="button primary" type="submit">确认划转</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 新建/编辑教师 -->
+<dialog id="teacherDialog">
+  <form id="teacherForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="teacherDialogTitle">新建教师</h2>
+      <button class="dialog-close" type="button" data-close-dialog="teacherDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="tUsername">登录账号</label>
+        <input id="tUsername" required placeholder="如：zhangsan">
+      </div>
+      <div class="field">
+        <label for="tName">姓名</label>
+        <input id="tName" required placeholder="如：张三">
+      </div>
+      <div class="field">
+        <label for="tDept">所属系部</label>
+        <select id="tDept"></select>
+      </div>
+      <label class="switch-field" style="cursor:pointer">
+        <div class="switch-field-text">
+          <strong>授予超级管理员权限</strong>
+          <span>允许进入 /admin 后台管理账号与系部</span>
+        </div>
+        <input class="check-box" type="checkbox" id="tIsAdmin">
+      </label>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="teacherDialog">取消</button>
+      <button class="button primary" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { escapeHtml, normalize } = window.DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const departments = storeState.departments;
+  const teachers = storeState.teachers;
+  const { initShell, showToast, openModal } = window.STAGE_SHELL;
+  initShell();
+
+  const selectedIds = new Set();
+  let query = "";
+  let deptFilter = new URLSearchParams(window.location.search).get("dept") || "";
+  let editingId = null;
+
+  const deptSel = document.getElementById("teacherDeptFilter");
+  deptSel.innerHTML = '<option value="">全部系部</option>' + departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+  deptSel.value = deptFilter;
+
+  function filtered() {
+    const q = normalize(query);
+    return teachers.filter((t) => {
+      if (deptFilter && String(t.departmentId) !== String(deptFilter)) return false;
+      if (!q) return true;
+      return normalize(`${t.name} ${t.username} ${t.departmentName}`).includes(q);
+    });
+  }
+
+  function syncBatchBar(list) {
+    document.getElementById("selectAllTeachers").checked = list.length > 0 && list.every((t) => selectedIds.has(t.id));
+    document.getElementById("teacherBatchBar").hidden = selectedIds.size === 0;
+    document.getElementById("tSelectedCount").textContent = String(selectedIds.size);
+  }
+
+  function render() {
+    const list = filtered();
+    document.getElementById("teacherCountLabel").textContent = `${list.length} 个账号`;
+
+    document.getElementById("teacherTableBody").innerHTML = list.map((t) => `
+      <tr>
+        <td><input class="check-box" type="checkbox" data-t-check="${t.id}" ${selectedIds.has(t.id) ? "checked" : ""}></td>
+        <td style="font-weight:650">${escapeHtml(t.name)}</td>
+        <td class="num">${escapeHtml(t.username)}</td>
+        <td><span class="pill-badge dept">${escapeHtml(t.departmentName)}</span></td>
+        <td><span class="pill-badge ${t.isAdmin ? "primary" : "priv"}">${t.isAdmin ? "超级管理员" : "教师"}</span></td>
+        <td class="num">${t.bankCount} / ${t.paperCount} / ${t.examCount}</td>
+        <td class="actions-cell">
+          <button class="button small outline" type="button" data-edit-t="${t.id}">编辑</button>
+        </td>
+      </tr>
+    `).join("");
+
+    syncBatchBar(list);
+  }
+
+  document.getElementById("teacherSearchInput").addEventListener("input", (e) => { query = e.target.value; render(); });
+  deptSel.addEventListener("change", (e) => { deptFilter = e.target.value; render(); });
+  document.getElementById("selectAllTeachers").addEventListener("change", (e) => {
+    filtered().forEach((t) => { if (e.target.checked) selectedIds.add(t.id); else selectedIds.delete(t.id); });
+    render();
+  });
+  document.getElementById("teacherTableBody").addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-t-check]");
+    if (!cb) return;
+    const id = Number(cb.dataset.tCheck);
+    if (cb.checked) selectedIds.add(id); else selectedIds.delete(id);
+    syncBatchBar(filtered());
+  });
+  document.getElementById("clearTeacherSelBtn").addEventListener("click", () => { selectedIds.clear(); render(); });
+
+  document.getElementById("openTransferBtn").addEventListener("click", () => {
+    document.getElementById("transferDeptSelect").innerHTML = departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+    openModal(document.getElementById("transferDialog"));
+  });
+  document.getElementById("transferForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const targetDeptId = Number(document.getElementById("transferDeptSelect").value);
+    const targetDeptName = departments.find((d) => d.id === targetDeptId)?.name || "";
+    const migrateRes = document.getElementById("migrateResCheck").checked;
+    teachers.forEach((t) => {
+      if (selectedIds.has(t.id)) {
+        t.departmentId = targetDeptId;
+        t.departmentName = targetDeptName;
+      }
+    });
+    STORE.save();
+    document.getElementById("transferDialog").close();
+    showToast(`已将 ${selectedIds.size} 名教师划转至「${targetDeptName}」${migrateRes ? "（并同步迁移名下题库与试卷）" : ""}`);
+    selectedIds.clear();
+    render();
+  });
+
+  function openTeacherForm(t = null) {
+    editingId = t?.id ?? null;
+    document.getElementById("teacherDialogTitle").textContent = t ? "编辑教师账号" : "新建教师";
+    document.getElementById("tUsername").value = t?.username || "";
+    document.getElementById("tUsername").disabled = Boolean(t);
+    document.getElementById("tName").value = t?.name || "";
+    document.getElementById("tDept").innerHTML = departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+    document.getElementById("tDept").value = String(t?.departmentId || departments[0]?.id || "");
+    document.getElementById("tIsAdmin").checked = Boolean(t?.isAdmin);
+    openModal(document.getElementById("teacherDialog"));
+  }
+  document.getElementById("newTeacherBtn").addEventListener("click", () => openTeacherForm(null));
+  document.getElementById("teacherTableBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-edit-t]");
+    if (!btn) return;
+    openTeacherForm(teachers.find((t) => t.id === Number(btn.dataset.editT)));
+  });
+  document.getElementById("teacherForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const departmentId = Number(document.getElementById("tDept").value);
+    const departmentName = departments.find((d) => d.id === departmentId)?.name || "";
+    const name = document.getElementById("tName").value.trim();
+    const username = document.getElementById("tUsername").value.trim();
+    const isAdmin = document.getElementById("tIsAdmin").checked;
+    if (editingId) {
+      const t = teachers.find((x) => x.id === editingId);
+      if (t) Object.assign(t, { name, departmentId, departmentName, isAdmin });
+      showToast("教师信息已更新");
+    } else {
+      teachers.unshift({ id: Date.now(), username, name, departmentId, departmentName, isAdmin, classCount: 0, teachingCount: 0, bankCount: 0, paperCount: 0, examCount: 0 });
+      showToast(`已新建教师「${name}」`);
+    }
+    STORE.save();
+    document.getElementById("teacherDialog").close();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

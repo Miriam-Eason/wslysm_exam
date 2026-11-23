@@ -1,6 +1,9 @@
 (() => {
   const {
-    banks,
+    banks: ownSeedBanks,
+    sharedBanks,
+    papers,
+    sharedPapers,
     subjects,
     subjectColors,
     escapeHtml,
@@ -8,6 +11,35 @@
     formatDate,
   } = window.DEMO;
   const { classes } = window.EXAM_DEMO;
+
+  const STORE = window.APP_STORE;
+  const storeState = STORE ? STORE.get() : null;
+  const liveOwnBanks = storeState ? storeState.ownBanks : ownSeedBanks;
+  const liveSharedBanks = storeState ? storeState.sharedBanks : sharedBanks;
+  const liveSavedBankIds = new Set(storeState ? storeState.savedBankIds : liveSharedBanks.filter((b) => b.saved).map((b) => b.id));
+  const liveOwnPapers = storeState ? storeState.ownPapers : papers;
+  const liveSharedPapers = storeState ? storeState.sharedPapers : sharedPapers;
+  const liveSavedPaperIds = new Set(storeState ? storeState.savedPaperIds : liveSharedPapers.filter((p) => p.saved).map((p) => p.id));
+  const liveClasses = storeState ? storeState.classes : classes;
+  const knownSubjects = STORE ? STORE.getKnownSubjects() : subjects;
+
+  const banks = [
+    ...liveSharedBanks.filter((b) => liveSavedBankIds.has(b.id)).map((b) => ({ ...b, origin: "saved" })),
+    ...liveOwnBanks,
+  ];
+  const availablePapers = [
+    ...liveOwnPapers,
+    ...liveSharedPapers.filter((p) => liveSavedPaperIds.has(p.id)).map((p) => ({ ...p, origin: "saved" })),
+    ...liveSharedPapers.filter((p) => !liveSavedPaperIds.has(p.id)),
+  ];
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const urlPaperId = Number(urlParams.get("paperId"));
+  const urlBankId = Number(urlParams.get("bankId"));
+  const urlClassId = Number(urlParams.get("classId"));
+  const initialPaper = availablePapers.find((p) => p.id === urlPaperId) || null;
+  const initialBank = banks.find((b) => b.id === urlBankId) || null;
+  const initialClass = liveClasses.find((c) => c.id === urlClassId) || null;
 
   document.querySelectorAll("[data-icon]").forEach((node) => {
     node.innerHTML = icon(node.dataset.icon, 16);
@@ -84,8 +116,8 @@
   let success = false;
   let activeRuleSelect = null;
   let form = {
-    name: "",
-    type: "PRACTICE",
+    name: initialPaper ? `${initialPaper.name} · 班级测试` : (initialBank ? `${initialBank.name} · 随堂练习` : ""),
+    type: initialPaper ? "EXAM" : "PRACTICE",
     defaultScore: "1",
     deadlineAt: "",
     timeLimitMin: "",
@@ -93,9 +125,13 @@
     repeatLimit: "",
     shuffleQuestions: false,
     shuffleOptions: false,
-    bankIds: [],
+    sourceTrack: initialPaper ? "PAPER" : "BANKS",
+    paperId: initialPaper ? initialPaper.id : null,
+    paperQuery: "",
+    saveAsPaper: false,
+    bankIds: initialBank ? [initialBank.id] : [],
     bankQuery: "",
-    bankSubject: "",
+    bankSubject: initialBank ? initialBank.subject : "",
     composeMode: "WHOLE",
     quickGroupDim: "type",
     quickDifficulty: "",
@@ -109,7 +145,7 @@
       { unit: "", knowledgePoint: "", type: "", difficulty: "", count: "5", score: "2" },
     ],
     preview: null,
-    classIds: [],
+    classIds: initialClass ? [initialClass.id] : [],
   };
 
   const els = {
@@ -128,10 +164,11 @@
     rulePopover: document.getElementById("ruleSelectPopover"),
   };
 
+  const selectedPaper = () => availablePapers.find((p) => p.id === form.paperId) || null;
   const selectedBanks = () => form.bankIds
     .map((id) => banks.find((bank) => bank.id === id))
     .filter(Boolean);
-  const selectedClasses = () => classes.filter((item) => form.classIds.includes(item.id));
+  const selectedClasses = () => liveClasses.filter((item) => form.classIds.includes(item.id));
 
   function resetComposeState() {
     form.composeMode = "WHOLE";
@@ -213,6 +250,7 @@
   }
 
   function plannedQuestionCount() {
+    if (form.sourceTrack === "PAPER") return selectedPaper()?.questionCount || 0;
     if (!selectedBanks().length) return 0;
     if (form.composeMode === "WHOLE") {
       return selectedBanks().reduce((sum, bank) => sum + bank.questionCount, 0);
@@ -224,11 +262,13 @@
   }
 
   function questionCount() {
+    if (form.sourceTrack === "PAPER") return selectedPaper()?.questionCount || 0;
     if (form.composeMode !== "WHOLE" && form.preview) return form.preview.totalCount;
     return plannedQuestionCount();
   }
 
   function totalScore() {
+    if (form.sourceTrack === "PAPER") return selectedPaper()?.totalScore || 0;
     if (form.composeMode !== "WHOLE" && form.preview) return form.preview.totalScore;
     if (form.composeMode === "DETAILED") {
       return form.rules.reduce((sum, rule) => sum + (Number(rule.count) || 0) * (Number(rule.score) || 0), 0);
@@ -320,12 +360,14 @@
   function canAdvance() {
     if (step === 0) return Boolean(form.name.trim());
     if (step === 1) {
+      if (form.sourceTrack === "PAPER") return Boolean(selectedPaper());
       if (!selectedBanks().length) return false;
       return form.composeMode === "WHOLE" || Boolean(form.preview?.totalCount);
     }
     if (step === 2) return form.classIds.length > 0;
     if (step === 3) {
-      return Boolean(form.name.trim()) && selectedBanks().length > 0 && questionCount() > 0 && form.classIds.length > 0;
+      const hasSource = form.sourceTrack === "PAPER" ? Boolean(selectedPaper()) : selectedBanks().length > 0;
+      return Boolean(form.name.trim()) && hasSource && questionCount() > 0 && form.classIds.length > 0;
     }
     return false;
   }
@@ -372,8 +414,13 @@
 
   function renderStep0() {
     els.content.innerHTML = `
-      <h2 class="step-heading">基本信息</h2>
-      <p class="step-copy">先设置考试规则，内容之后仍可继续调整。</p>
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+        <div>
+          <h2 class="step-heading">基本信息</h2>
+          <p class="step-copy">先设置考试规则，内容之后仍可继续调整。</p>
+        </div>
+        <button class="button small soft" type="button" data-fill-sample-step0>${icon("zap", 14)}<span>一键填入示例配置</span></button>
+      </div>
       <div class="form-grid">
         <div class="form-field full">
           <label for="examName">名称</label>
@@ -402,13 +449,13 @@
             </label>
           </div>
         </div>
-        ${form.type === "EXAM" ? `
-          <div class="form-field">
-            <label for="deadlineAt">截止日期</label>
-            <div class="date-control" data-open-deadline>
-              <input id="deadlineAt" data-field="deadlineAt" type="datetime-local" value="${escapeHtml(form.deadlineAt)}">
-            </div>
+        <div class="form-field">
+          <label for="deadlineAt">截止日期（可选，练习同样支持）</label>
+          <div class="date-control" data-open-deadline>
+            <input id="deadlineAt" data-field="deadlineAt" type="datetime-local" value="${escapeHtml(form.deadlineAt)}">
           </div>
+        </div>
+        ${form.type === "EXAM" ? `
           <div class="form-field">
             <label for="timeLimitMin">答题时长</label>
             <input id="timeLimitMin" data-field="timeLimitMin" type="number" min="1" step="1" value="${escapeHtml(form.timeLimitMin)}" placeholder="不限时">
@@ -489,7 +536,7 @@
   }
 
   function subjectNavHtml() {
-    const counts = Object.fromEntries(subjects.map((subject) => [
+    const counts = Object.fromEntries(knownSubjects.map((subject) => [
       subject,
       banks.filter((bank) => bank.subject === subject).length,
     ]));
@@ -499,7 +546,7 @@
         <button class="pick-subject${!form.bankSubject ? " active" : ""}" type="button" data-bank-scope="">
           <span class="pick-subject-label">全部题库</span><span class="pick-subject-count">${banks.length}</span>
         </button>
-        ${subjects.map((subject) => {
+        ${knownSubjects.map((subject) => {
           const colors = subjectColors[subject] || { fg: "#7b8493" };
           return `
             <button class="pick-subject${form.bankSubject === subject ? " active" : ""}" type="button" data-bank-scope="${escapeHtml(subject)}">
@@ -683,17 +730,55 @@
         </div>
         ${shortfalls.map((result) => `<div class="preview-warning">第 ${result.index + 1} 条规则需要 ${result.requested} 题，可抽 ${result.available} 题</div>`).join("")}
         <div class="preview-list">
-          ${preview.items.slice(0, 6).map((item) => `
+          ${preview.items.slice(0, 10).map((item, idx) => `
             <div class="preview-item">
-              <span class="preview-order">${item.order}</span>
+              <span class="preview-order">${idx + 1}</span>
               <span class="preview-type">${TYPE_LABELS[item.type]}</span>
-              <span class="preview-name">${escapeHtml(item.bankName)} · 第 ${item.number} 题</span>
+              <span class="preview-name" title="${escapeHtml(item.bankName)}">${escapeHtml(item.bankName)} · 第 ${item.number} 题</span>
               <span class="preview-point">${escapeHtml(item.knowledgePoint)}</span>
               <span class="preview-score">${item.score} 分</span>
+              <span class="preview-item-actions">
+                <button class="preview-mini-btn" type="button" data-swap-preview="${idx}" title="同规则池换一题">${icon("refresh", 11)}换</button>
+                <button class="preview-mini-btn danger" type="button" data-del-preview="${idx}" title="移除此题">${icon("x", 11)}</button>
+              </span>
             </div>
           `).join("")}
         </div>
-        ${preview.items.length > 6 ? `<div class="preview-more">另有 ${preview.items.length - 6} 题</div>` : ""}
+        ${preview.items.length > 10 ? `<div class="preview-more">另有 ${preview.items.length - 10} 题</div>` : ""}
+      </div>
+    `;
+  }
+
+  function paperTrackHtml() {
+    const q = form.paperQuery.trim().toLowerCase();
+    const list = availablePapers.filter((p) => !q || `${p.name} ${p.subject} ${p.ownerName}`.toLowerCase().includes(q));
+    return `
+      <div class="pick-toolbar" style="margin-top:14px;border:1px solid #dce1ea;border-radius:11px;background:white">
+        <label class="search-box">
+          <span class="search-icon">${icon("search", 16)}</span>
+          <input id="paperSearch" type="search" value="${escapeHtml(form.paperQuery)}" placeholder="搜索我的试卷或系部共享试卷">
+        </label>
+        <span class="pick-selected-count">${list.length} 份可选</span>
+      </div>
+      <div class="paper-pick-list">
+        ${list.map((p) => {
+          const active = form.paperId === p.id;
+          return `
+            <button class="paper-pick-card${active ? " selected" : ""}" type="button" data-pick-paper="${p.id}">
+              <div style="min-width:0;flex:1">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong style="font-size:14px;color:var(--text)">${escapeHtml(p.name)}</strong>
+                  ${subjectChip(p.subject)}
+                  ${p.origin === "shared" || p.origin === "saved" ? `<span class="source-badge">共享自 ${escapeHtml(p.ownerName)}</span>` : ""}
+                </div>
+                <div style="margin-top:5px;font-size:12px;color:var(--muted)">
+                  ${p.questionCount} 道题 · 满分 ${p.totalScore} 分 · 已发布 ${p.publishedCount} 次
+                </div>
+              </div>
+              <span class="pick-bank-check">${active ? icon("check", 13) : ""}</span>
+            </button>
+          `;
+        }).join("")}
       </div>
     `;
   }
@@ -705,7 +790,7 @@
     return `
       <section class="compose-block">
         <div class="compose-heading">组卷方式</div>
-        <div class="compose-sub">从所选题库统一抽取题目，生成独立试卷快照。</div>
+        <div class="compose-sub">跨题库自动按题目哈希去重并均匀轮转抽题，生成独立试卷快照。</div>
         <div class="compose-modes" role="group" aria-label="组卷方式">
           ${[
             ["WHOLE", "整库组卷", `全部 ${poolCount} 题`],
@@ -728,6 +813,10 @@
             </div>
             <div id="composePreview">${previewHtml()}</div>
           ` : ""}
+          <label class="save-paper-box" style="cursor:pointer">
+            <input class="check-box" type="checkbox" id="saveAsPaperCheck" ${form.saveAsPaper ? "checked" : ""}>
+            <span><strong>同时将本次组卷保存为标准试卷（进入试卷库）</strong> · 方便日后直接一卷多发或共享给同系部同事</span>
+          </label>
         </div>
       </section>
     `;
@@ -736,25 +825,37 @@
   function renderStep1() {
     closeRuleSelect();
     els.content.innerHTML = `
-      <h2 class="step-heading">选择题库</h2>
-      <p class="step-copy">可跨科目组合多个题库，试卷会保存独立的题目快照。</p>
-      <div class="bank-browser">
-        ${subjectNavHtml()}
-        <section class="pick-results">
-          <div class="pick-toolbar">
-            <label class="search-box" id="bankSearchBox">
-              <span class="search-icon">${icon("search", 16)}</span>
-              <span class="sr-only">搜索题库</span>
-              <input id="bankSearch" type="search" autocomplete="off" placeholder="搜索题库名称" value="${escapeHtml(form.bankQuery)}">
-            </label>
-            <span class="pick-selected-count">已选 ${form.bankIds.length} 个</span>
-          </div>
-          <div id="bankResults">${bankResultsHtml()}</div>
-        </section>
+      <h2 class="step-heading">试卷来源与组卷</h2>
+      <p class="step-copy">双轨并行：可直接选择试卷库中备好的标准试卷一卷多发，或从题库直接抽题发布。</p>
+      <div class="source-track-tabs" role="tablist">
+        <button class="source-track-btn${form.sourceTrack === "PAPER" ? " active" : ""}" type="button" data-source-track="PAPER">
+          <span class="dash-card-icon purple" style="width:34px;height:34px;border-radius:9px">${icon("layers", 17)}</span>
+          <div><strong>选择已有试卷（一卷多发）</strong><span>复用我的试卷或系部共享标准卷</span></div>
+        </button>
+        <button class="source-track-btn${form.sourceTrack === "BANKS" ? " active" : ""}" type="button" data-source-track="BANKS">
+          <span class="dash-card-icon" style="width:34px;height:34px;border-radius:9px">${icon("book", 17)}</span>
+          <div><strong>从题库直接组卷</strong><span>跨科目多选题库（含已收藏共享库）</span></div>
+        </button>
       </div>
-      ${selectedBanksHtml()}
-      ${composeHtml()}
-      <div class="wizard-error" id="wizardError">请选择题库并设置有效的组卷范围</div>
+      ${form.sourceTrack === "PAPER" ? paperTrackHtml() : `
+        <div class="bank-browser">
+          ${subjectNavHtml()}
+          <section class="pick-results">
+            <div class="pick-toolbar">
+              <label class="search-box" id="bankSearchBox">
+                <span class="search-icon">${icon("search", 16)}</span>
+                <span class="sr-only">搜索题库</span>
+                <input id="bankSearch" type="search" autocomplete="off" placeholder="搜索题库名称" value="${escapeHtml(form.bankQuery)}">
+              </label>
+              <span class="pick-selected-count">已选 ${form.bankIds.length} 个</span>
+            </div>
+            <div id="bankResults">${bankResultsHtml()}</div>
+          </section>
+        </div>
+        ${selectedBanksHtml()}
+        ${composeHtml()}
+      `}
+      <div class="wizard-error" id="wizardError">请完成试卷或题库选择</div>
     `;
     renderFooter();
   }
@@ -765,7 +866,7 @@
       <h2 class="step-heading">选择参与班级</h2>
       <p class="step-copy">至少选择一个班级，学生会在班级考试列表中看到这份试卷。</p>
       <div class="class-grid">
-        ${classes.map((item) => {
+        ${liveClasses.map((item) => {
           const active = form.classIds.includes(item.id);
           return `
             <button class="class-choice${active ? " selected" : ""}" type="button" data-class-id="${item.id}">
@@ -787,23 +888,27 @@
   }
 
   function renderStep3() {
+    const paperObj = selectedPaper();
     const selected = selectedBanks();
     const bankNames = selected.map((bank) => bank.name);
-    const bankText = bankNames.length
-      ? `${bankNames.slice(0, 2).join("、")}${bankNames.length > 2 ? ` 等 ${bankNames.length} 个` : ""}`
-      : "—";
+    const sourceText = form.sourceTrack === "PAPER"
+      ? (paperObj ? `标准试卷：${paperObj.name}` : "—")
+      : (bankNames.length ? `${bankNames.slice(0, 2).join("、")}${bankNames.length > 2 ? ` 等 ${bankNames.length} 个` : ""}` : "—");
+    const composeText = form.sourceTrack === "PAPER"
+      ? "直接复用标准试卷快照"
+      : `${summarizeCompose()}${form.saveAsPaper ? "（同时存为标准试卷）" : ""}`;
     const classesText = selectedClasses().map((item) => item.name).join("、");
     els.content.innerHTML = `
       <h2 class="step-heading">确认创建</h2>
-      <p class="step-copy">确认后会生成独立的试卷快照。</p>
+      <p class="step-copy">确认后会生成独立的试卷快照（ExamQuestion），后续原题或原试卷改动不影响本次考试。</p>
       <div class="review-grid">
         <div class="review-block">
           <h3>考试信息</h3>
           <div class="review-list">
             <div class="review-line"><span>名称</span><strong>${escapeHtml(form.name || "—")}</strong></div>
             <div class="review-line"><span>类型</span><strong>${form.type === "EXAM" ? "考试" : "练习"}</strong></div>
+            <div class="review-line"><span>截止日期</span><strong>${form.deadlineAt ? form.deadlineAt.replace("T", " ") : "不限"}</strong></div>
             ${form.type === "EXAM" ? `
-              <div class="review-line"><span>截止日期</span><strong>${form.deadlineAt ? form.deadlineAt.replace("T", " ") : "不限"}</strong></div>
               <div class="review-line"><span>答题时长</span><strong>${form.timeLimitMin ? `${form.timeLimitMin} 分钟` : "不限"}</strong></div>
             ` : ""}
             <div class="review-line"><span>可重做</span><strong>${form.allowRepeat ? (form.repeatLimit ? `${form.repeatLimit} 次` : "不限次数") : "否"}</strong></div>
@@ -812,8 +917,8 @@
         <div class="review-block">
           <h3>试卷信息</h3>
           <div class="review-list">
-            <div class="review-line"><span>题库</span><strong title="${escapeHtml(bankNames.join("、"))}">${escapeHtml(bankText)}</strong></div>
-            <div class="review-line"><span>组卷方式</span><strong>${summarizeCompose()}</strong></div>
+            <div class="review-line"><span>来源</span><strong title="${escapeHtml(bankNames.join("、"))}">${escapeHtml(sourceText)}</strong></div>
+            <div class="review-line"><span>组卷方式</span><strong>${escapeHtml(composeText)}</strong></div>
             <div class="review-line"><span>参与班级</span><strong>${escapeHtml(classesText || "—")}</strong></div>
             <div class="review-line"><span>随机题目</span><strong>${form.shuffleQuestions ? "是" : "否"}</strong></div>
             <div class="review-line"><span>随机选项</span><strong>${form.shuffleOptions ? "是" : "否"}</strong></div>
@@ -857,17 +962,24 @@
       return;
     }
     if (step === 1) {
-      if (!selectedBanks().length) {
-        showError("请至少选择一个题库");
-        return;
-      }
-      if (form.composeMode !== "WHOLE" && !form.preview) {
-        showError("请先预览抽题");
-        return;
-      }
-      if (questionCount() <= 0) {
-        showError("请设置至少 1 道题");
-        return;
+      if (form.sourceTrack === "PAPER") {
+        if (!selectedPaper()) {
+          showError("请选择一份标准试卷");
+          return;
+        }
+      } else {
+        if (!selectedBanks().length) {
+          showError("请至少选择一个题库");
+          return;
+        }
+        if (form.composeMode !== "WHOLE" && !form.preview) {
+          showError("请先预览抽题");
+          return;
+        }
+        if (questionCount() <= 0) {
+          showError("请设置至少 1 道题");
+          return;
+        }
       }
     }
     if (step === 2 && !form.classIds.length) {
@@ -886,7 +998,40 @@
     goTo(step + 1);
   }
 
+  function buildFinalSnapshotQuestions() {
+    if (form.sourceTrack === "PAPER") {
+      const p = selectedPaper();
+      if (STORE && p) return STORE.ensurePaperQuestions(p);
+      const subj = p?.subject || "烹饪科目组";
+      const tpl = window.DEMO.SUBJECT_TEMPLATES[subj] || window.DEMO.SUBJECT_TEMPLATES.烹饪科目组;
+      return tpl.slice(0, 6);
+    }
+    if (form.preview?.items?.length) return form.preview.items;
+    const firstBank = selectedBanks()[0];
+    if (STORE && firstBank) {
+      return STORE.ensureBankQuestions(firstBank.id).slice(0, 8).map((q) => ({ ...q, score: Number(form.defaultScore) || 2 }));
+    }
+    const tpl = window.DEMO.SUBJECT_TEMPLATES.烹饪科目组;
+    return tpl.slice(0, 6).map((q) => ({ ...q, score: Number(form.defaultScore) || 2 }));
+  }
+
   function renderSuccess() {
+    const paperObj = selectedPaper();
+    const selBanks = selectedBanks();
+    const primarySubject = form.sourceTrack === "PAPER"
+      ? (paperObj?.subject || "烹饪科目组")
+      : (selBanks[0]?.subject || "烹饪科目组");
+    const finalQs = buildFinalSnapshotQuestions();
+    const created = STORE
+      ? STORE.createExamFromWizard({
+          form,
+          questions: finalQs,
+          totalScore: Math.round(totalScore() * 10) / 10,
+          primarySubject,
+          bankNames: selBanks.map((b) => b.name),
+        })
+      : { id: 12 };
+
     els.page.classList.add("is-success");
     els.steps.innerHTML = "";
     els.footer.style.display = "none";
@@ -894,20 +1039,19 @@
     els.mobileStepCount.textContent = "完成";
     els.mobileStepTitle.textContent = "创建完成";
     document.querySelector(".create-header").style.display = "none";
+    const sentToDemoStudent = form.classIds.includes(1);
     els.content.innerHTML = `
       <div class="create-success">
         <div class="success-icon">${icon("check", 24)}</div>
-        <h2>「${escapeHtml(form.name)}」已创建</h2>
-        <p>演示已完成四步流程。正式实现会生成 ${questionCount()} 道题的试卷快照，并发布给 ${selectedClasses().length} 个班级。</p>
-        <div class="success-links">
-          <a class="button primary" href="./exam-management.html">返回考试管理</a>
-          <button class="button outline" type="button" id="restartCreate">再新建一份</button>
+        <h2>「${escapeHtml(form.name)}」已生成发布</h2>
+        <p>已生成 ${questionCount()} 道题的独立快照，并下发给 ${selectedClasses().length} 个班级${form.saveAsPaper ? "；同时沉淀至「试卷管理」" : ""}。${sentToDemoStudent ? "包含 24普5，学生端已同步收到本任务。" : ""}</p>
+        <div class="success-links" style="flex-wrap:wrap;justify-content:center">
+          <a class="button primary" href="./exam-detail.html?id=${created.id}">查看本场详情</a>
+          <a class="button outline" href="./exam-management.html">返回考试管理</a>
+          ${sentToDemoStudent ? `<a class="button soft" href="./student-exam.html?id=${created.id}">切至学生端试做 →</a>` : ""}
         </div>
       </div>
     `;
-    document.getElementById("restartCreate").addEventListener("click", () => {
-      window.location.reload();
-    });
   }
 
   function updateComposePlanned() {
@@ -952,6 +1096,14 @@
 
   els.content.addEventListener("input", (event) => {
     const target = event.target;
+    if (target.id === "paperSearch") {
+      form.paperQuery = target.value;
+      renderStep1();
+      const inp = document.getElementById("paperSearch");
+      inp?.focus();
+      inp?.setSelectionRange(inp.value.length, inp.value.length);
+      return;
+    }
     if (target.id === "bankSearch") {
       form.bankQuery = target.value;
       bankPage = 1;
@@ -983,7 +1135,65 @@
     }
   });
 
+  els.content.addEventListener("change", (event) => {
+    if (event.target.id === "saveAsPaperCheck") {
+      form.saveAsPaper = event.target.checked;
+      toast(form.saveAsPaper ? "提交时将同步在「试卷管理」沉淀一份标准试卷" : "仅发布本次考试，不额外存入试卷库");
+    }
+  });
+
   els.content.addEventListener("click", (event) => {
+    const trackBtn = event.target.closest("[data-source-track]");
+    if (trackBtn) {
+      form.sourceTrack = trackBtn.dataset.sourceTrack;
+      renderStep1();
+      return;
+    }
+    const paperCard = event.target.closest("[data-pick-paper]");
+    if (paperCard) {
+      form.paperId = Number(paperCard.dataset.pickPaper);
+      renderStep1();
+      return;
+    }
+    const swapPrev = event.target.closest("[data-swap-preview]");
+    if (swapPrev && form.preview) {
+      const idx = Number(swapPrev.dataset.swapPreview);
+      const cur = form.preview.items[idx];
+      const usedIds = new Set(form.preview.items.map((i) => i.id));
+      const pool = candidatePool().filter((c) => !usedIds.has(c.id) && c.type === cur.type);
+      if (!pool.length) {
+        toast("当前同题型候选池暂无更多可换题目");
+        return;
+      }
+      const nextCand = pool[Math.floor(Math.random() * pool.length)];
+      form.preview.items[idx] = { ...nextCand, score: cur.score, order: idx + 1, ruleIndex: cur.ruleIndex };
+      document.getElementById("composePreview").innerHTML = previewHtml();
+      toast(`已替换第 ${idx + 1} 题（来源：${nextCand.bankName}）`);
+      return;
+    }
+    const delPrev = event.target.closest("[data-del-preview]");
+    if (delPrev && form.preview) {
+      const idx = Number(delPrev.dataset.delPreview);
+      form.preview.items.splice(idx, 1);
+      form.preview.totalCount = form.preview.items.length;
+      form.preview.totalScore = Math.round(form.preview.items.reduce((s, it) => s + it.score, 0) * 100) / 100;
+      document.getElementById("composePreview").innerHTML = previewHtml();
+      renderFooter();
+      return;
+    }
+    const fillSample = event.target.closest("[data-fill-sample-step0]");
+    if (fillSample) {
+      form.name = "面点技艺2.4 · 熟制技法阶段考试";
+      form.type = "EXAM";
+      form.defaultScore = "2";
+      form.deadlineAt = "2026-11-28T23:59";
+      form.timeLimitMin = "40";
+      form.shuffleQuestions = true;
+      renderStep0();
+      renderFooter();
+      toast("已填入示例考试参数，可点击「下一步」体验双轨组卷");
+      return;
+    }
     const deadlineControl = event.target.closest("[data-open-deadline]");
     if (deadlineControl) {
       const input = deadlineControl.querySelector("input");
@@ -1014,7 +1224,6 @@
     if (examType) {
       form.type = examType.dataset.examType;
       if (form.type === "PRACTICE") {
-        form.deadlineAt = "";
         form.timeLimitMin = "";
       }
       renderStep0();

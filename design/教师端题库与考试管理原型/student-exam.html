@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>在线作答 · 学生端</title>
+<link rel="stylesheet" href="./assets/student.css?v=20261123-1">
+</head>
+<body data-student-page="exam">
+<div class="stu-shell">
+  <header class="stu-header compact">
+    <button class="stu-icon-back" id="examBackBtn" type="button" aria-label="退出作答">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <h1 class="stu-nav-title stu-center-title" id="examPlayTitle">考试作答</h1>
+    <span style="width:36px" aria-hidden="true"></span>
+  </header>
+
+  <main class="stu-main" style="padding-bottom:108px">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+      <span style="font-size:14px;color:var(--stu-muted)">第 <strong id="qNumCur" style="color:var(--stu-text)">1</strong> / <span id="qNumTot">8</span> 题</span>
+      <span id="examTimerText" style="display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--stu-muted)">00:00</span>
+    </div>
+
+    <div class="progress-track" style="height:4px">
+      <div class="progress-fill" id="examProgressBar" style="width:12%"></div>
+    </div>
+
+    <div class="exam-q-card" id="examQuestionCard"></div>
+
+    <div style="display:flex;justify-content:flex-end;padding:0 2px">
+      <button class="flag-btn" id="examFlagBtn" type="button">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>
+        <span id="examFlagLabel">标记</span>
+      </button>
+    </div>
+  </main>
+
+  <nav class="exam-bottom-nav" aria-label="作答切题栏">
+    <button class="nav-pill-btn prev" id="examPrevBtn" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      上一题
+    </button>
+    <button class="nav-grid-btn" id="examGridBtn" type="button" aria-label="打开答题卡">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span id="examGridBadge">0 / 8</span>
+    </button>
+    <button class="nav-pill-btn next" id="examNextBtn" type="button">
+      下一题
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <button class="nav-pill-btn submit" id="examSubmitOpenBtn" type="button" hidden>
+      提交
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+    </button>
+  </nav>
+</div>
+
+<dialog class="sheet-dialog" id="qGridDialog">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <strong style="font-size:16px">答题卡</strong>
+    <button class="stu-icon-back" type="button" id="closeGridDlg" style="width:30px;height:30px">✕</button>
+  </div>
+  <div style="display:flex;gap:14px;margin-top:8px;font-size:12px;color:var(--stu-muted)">
+    <span>蓝框=已答</span><span>橙点=已标记</span>
+  </div>
+  <div class="q-grid-matrix" id="qGridMatrix"></div>
+</dialog>
+
+<dialog class="sheet-dialog" id="submitConfirmDialog">
+  <h2 style="margin:0 0 8px;font-size:18px;font-weight:700">确认提交答卷？</h2>
+  <p id="submitConfirmDesc" style="margin:0 0 18px;font-size:14px;line-height:1.55;color:var(--stu-muted)"></p>
+  <div style="display:flex;gap:10px">
+    <button class="stu-btn outline" id="cancelSubmitBtn" type="button" style="flex:1">继续检查</button>
+    <button class="stu-btn primary" id="confirmSubmitBtn" type="button" style="flex:1;background:#34c759;box-shadow:0 2px 12px rgba(52,199,89,.32)">确认交卷</button>
+  </div>
+</dialog>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261123-1"></script>
+<script src="./assets/student.js?v=20261123-1"></script>
+</body>
+</html>

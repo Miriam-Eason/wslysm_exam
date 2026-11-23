@@ -21,9 +21,12 @@
   for (const group of groups) {
     for (let index = 1; index <= group.count; index += 1) {
       const type = index % 12 === 0 ? "EXAM" : "PRACTICE";
+      const isPast = sequence % 7 === 1;
       const deadline = sequence % 9 === 0
         ? null
-        : new Date(Date.UTC(2026, 10, 14 + ((sequence * 7) % 112), 15, 59));
+        : isPast
+          ? new Date(Date.UTC(2026, 9, 10 + (sequence % 22), 15, 59))
+          : new Date(Date.UTC(2026, 10, 14 + ((sequence * 7) % 112), 15, 59));
       const createdAt = new Date(Date.UTC(2026, 8, 5 + ((sequence * 3) % 57), 9, 0));
       exams.push({
         id: sequence + 1,

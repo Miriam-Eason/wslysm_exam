@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>系部与科目管理 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="admin" data-active="departments"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>系部与科目管理</h1>
+          <span class="count-label" id="deptSummaryLabel">3 个系部 · 7 个科目</span>
+        </div>
+        <div class="page-actions">
+          <button class="button outline" id="newSubjectBtn" type="button"><span data-icon="plus"></span><span>新建科目</span></button>
+          <button class="button primary" id="newDeptBtn" type="button"><span data-icon="plus"></span><span class="new-label">新建系部</span></button>
+        </div>
+      </header>
+
+      <!-- 系部卡片 -->
+      <section class="section-card" style="margin-bottom:20px">
+        <div class="section-card-head">
+          <h2>校内系部</h2>
+          <span style="font-size:12px;color:var(--muted)">系部下存在教师、科目或题库时禁止直接删除</span>
+        </div>
+        <div class="section-card-body">
+          <div class="kpi-cards-4" id="deptCards" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))"></div>
+        </div>
+      </section>
+
+      <!-- 科目字典与合并 -->
+      <section class="section-card">
+        <div class="section-card-head" style="flex-wrap:wrap">
+          <div>
+            <h2>科目字典</h2>
+            <span style="font-size:12px;color:var(--muted)">统一全校科目命名，勾选多个同义科目可执行「合并科目」事务迁移</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <select class="filter-select" id="subjDeptFilter" aria-label="按系部筛选科目"></select>
+            <button class="button small primary" id="openMergeBtn" type="button" disabled><span data-icon="merge"></span><span>合并所选科目</span></button>
+          </div>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:40px">选</th>
+                <th>科目名称</th>
+                <th>所属系部</th>
+                <th>关联题库</th>
+                <th>关联试卷</th>
+                <th>关联考试</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="subjectTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- 新建/编辑系部 -->
+<dialog id="deptDialog">
+  <form id="deptForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="deptDialogTitle">新建系部</h2>
+      <button class="dialog-close" type="button" data-close-dialog="deptDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="deptNameInput">系部名称</label>
+        <input id="deptNameInput" required maxlength="60" placeholder="例如：艺术设计系">
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="deptDialog">取消</button>
+      <button class="button primary" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 新建/编辑科目 -->
+<dialog id="subjectDialog">
+  <form id="subjectForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="subjectDialogTitle">新建科目</h2>
+      <button class="dialog-close" type="button" data-close-dialog="subjectDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="subDeptSelect">所属系部</label>
+        <select id="subDeptSelect"></select>
+      </div>
+      <div class="field">
+        <label for="subNameInput">科目名称</label>
+        <input id="subNameInput" required maxlength="50" placeholder="例如：中西面点工艺">
+      </div>
+      <div class="field">
+        <label for="subColorInput">主题色（十六进制）</label>
+        <input id="subColorInput" type="color" value="#0065c9" style="height:40px;padding:4px">
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="subjectDialog">取消</button>
+      <button class="button primary" type="submit">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 合并科目 -->
+<dialog id="mergeDialog">
+  <form id="mergeForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">合并同义科目</h2>
+      <button class="dialog-close" type="button" data-close-dialog="mergeDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-note">将把以下选中科目的全部题库、试卷、考试及学生刷题进度事务迁移至同一个目标主科目，并删除多余源科目：</p>
+      <div id="mergeSourceSummary" style="padding:10px 12px;border-radius:10px;background:var(--surface-low);font-size:13px"></div>
+      <div class="field">
+        <label for="mergeTargetSelect">保留并入的目标主科目</label>
+        <select id="mergeTargetSelect"></select>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="mergeDialog">取消</button>
+      <button class="button primary" type="submit">确认事务合并</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { escapeHtml, icon } = window.DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const { initShell, showToast, openModal } = window.STAGE_SHELL;
+  initShell();
+
+  const selectedSubIds = new Set();
+  let filterDeptId = new URLSearchParams(window.location.search).get("dept") || "";
+  let editingDeptId = null;
+  let editingSubId = null;
+
+  function depts() { return storeState.departments; }
+  function subs() { return storeState.adminSubjects; }
+
+  function syncMergeButton() {
+    const mergeBtn = document.getElementById("openMergeBtn");
+    mergeBtn.disabled = selectedSubIds.size < 2;
+    mergeBtn.querySelector("span:last-child").textContent = selectedSubIds.size >= 2
+      ? `合并所选 ${selectedSubIds.size} 个科目`
+      : "合并所选科目";
+  }
+
+  function render() {
+    document.getElementById("deptSummaryLabel").textContent = `${depts().length} 个系部 · ${subs().length} 个科目`;
+
+    document.getElementById("deptCards").innerHTML = depts().map((d) => {
+      const subCnt = subs().filter((s) => s.departmentId === d.id).length;
+      const teacherCnt = storeState.teachers.filter((t) => t.departmentId === d.id).length || d.teacherCount;
+      return `
+      <div class="dash-card" style="padding:15px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <strong style="font-size:15px">${escapeHtml(d.name)}</strong>
+          <div style="display:flex;gap:4px">
+            <button class="button small ghost" type="button" data-edit-dept="${d.id}" title="改名">${icon("pencil", 14)}</button>
+            <button class="button small ghost" type="button" data-del-dept="${d.id}" style="color:var(--danger)" title="删除">${icon("trash", 14)}</button>
+          </div>
+        </div>
+        <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)">
+          <span>教师 ${teacherCnt}</span>
+          <span>·</span><span>科目 ${subCnt}</span>
+          <span>·</span><span>题库 ${d.bankCount}</span>
+          <span>·</span><span>试卷 ${d.paperCount}</span>
+        </div>
+      </div>
+    `;
+    }).join("");
+
+    const deptSel = document.getElementById("subjDeptFilter");
+    deptSel.innerHTML = '<option value="">全部系部</option>' + depts().map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+    deptSel.value = filterDeptId;
+
+    const visibleSubs = subs().filter((s) => !filterDeptId || String(s.departmentId) === String(filterDeptId));
+    document.getElementById("subjectTableBody").innerHTML = visibleSubs.map((s) => `
+      <tr>
+        <td><input class="check-box" type="checkbox" data-sub-check="${s.id}" ${selectedSubIds.has(s.id) ? "checked" : ""}></td>
+        <td>
+          <span style="display:inline-flex;align-items:center;gap:8px;font-weight:650">
+            <span style="width:9px;height:9px;border-radius:50%;background:${escapeHtml(s.color)}"></span>
+            ${escapeHtml(s.name)}
+          </span>
+          ${s.duplicateHint ? `<span class="pill-badge warn" style="margin-left:8px">${escapeHtml(s.duplicateHint)}</span>` : ""}
+        </td>
+        <td>${escapeHtml(s.departmentName)}</td>
+        <td class="num">${s.bankCount}</td>
+        <td class="num">${s.paperCount}</td>
+        <td class="num">${s.examCount}</td>
+        <td class="actions-cell">
+          <button class="button small ghost" type="button" data-edit-sub="${s.id}">改名</button>
+          <button class="button small ghost" type="button" data-del-sub="${s.id}" style="color:var(--danger)">删除</button>
+        </td>
+      </tr>
+    `).join("");
+
+    syncMergeButton();
+  }
+
+  document.getElementById("newDeptBtn").addEventListener("click", () => {
+    editingDeptId = null;
+    document.getElementById("deptDialogTitle").textContent = "新建系部";
+    document.getElementById("deptNameInput").value = "";
+    openModal(document.getElementById("deptDialog"));
+  });
+  document.getElementById("deptCards").addEventListener("click", (e) => {
+    const ed = e.target.closest("[data-edit-dept]");
+    if (ed) {
+      const d = depts().find((x) => x.id === Number(ed.dataset.editDept));
+      if (d) {
+        editingDeptId = d.id;
+        document.getElementById("deptDialogTitle").textContent = "重命名系部";
+        document.getElementById("deptNameInput").value = d.name;
+        openModal(document.getElementById("deptDialog"));
+      }
+      return;
+    }
+    const del = e.target.closest("[data-del-dept]");
+    if (del) {
+      const d = depts().find((x) => x.id === Number(del.dataset.delDept));
+      if (!d) return;
+      if (d.teacherCount > 0 || d.bankCount > 0) {
+        showToast(`「${d.name}」下仍有 ${d.teacherCount} 名教师与 ${d.bankCount} 个题库，请先划转后删除`, "danger");
+        return;
+      }
+      storeState.departments = depts().filter((x) => x.id !== d.id);
+      STORE.save();
+      showToast(`已删除系部「${d.name}」`);
+      render();
+    }
+  });
+  document.getElementById("deptForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = document.getElementById("deptNameInput").value.trim();
+    if (!name) return;
+    if (editingDeptId) {
+      const d = depts().find((x) => x.id === editingDeptId);
+      if (d) {
+        d.name = name;
+        subs().forEach((s) => { if (s.departmentId === d.id) s.departmentName = name; });
+        storeState.teachers.forEach((t) => { if (t.departmentId === d.id) t.departmentName = name; });
+      }
+      showToast("系部名称已更新");
+    } else {
+      storeState.departments.push({ id: Date.now(), name, teacherCount: 0, subjectCount: 0, bankCount: 0, paperCount: 0 });
+      showToast(`已新建系部「${name}」`);
+    }
+    STORE.save();
+    document.getElementById("deptDialog").close();
+    render();
+  });
+
+  document.getElementById("newSubjectBtn").addEventListener("click", () => {
+    editingSubId = null;
+    document.getElementById("subjectDialogTitle").textContent = "新建科目";
+    document.getElementById("subDeptSelect").innerHTML = depts().map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+    document.getElementById("subNameInput").value = "";
+    document.getElementById("subColorInput").value = "#0065c9";
+    openModal(document.getElementById("subjectDialog"));
+  });
+
+  document.getElementById("subjectTableBody").addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-sub-check]");
+    if (!cb) return;
+    const sid = Number(cb.dataset.subCheck);
+    if (cb.checked) selectedSubIds.add(sid);
+    else selectedSubIds.delete(sid);
+    syncMergeButton();
+  });
+
+  document.getElementById("subjectTableBody").addEventListener("click", (e) => {
+    const ed = e.target.closest("[data-edit-sub]");
+    if (ed) {
+      const s = subs().find((x) => x.id === Number(ed.dataset.editSub));
+      if (!s) return;
+      editingSubId = s.id;
+      document.getElementById("subjectDialogTitle").textContent = "编辑科目";
+      document.getElementById("subDeptSelect").innerHTML = depts().map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("");
+      document.getElementById("subDeptSelect").value = String(s.departmentId);
+      document.getElementById("subNameInput").value = s.name;
+      document.getElementById("subColorInput").value = s.color || "#0065c9";
+      openModal(document.getElementById("subjectDialog"));
+      return;
+    }
+    const del = e.target.closest("[data-del-sub]");
+    if (del) {
+      const s = subs().find((x) => x.id === Number(del.dataset.delSub));
+      if (!s) return;
+      if (s.bankCount > 0 || s.examCount > 0) {
+        showToast(`「${s.name}」仍关联 ${s.bankCount} 个题库和 ${s.examCount} 场考试，建议使用「合并科目」`, "danger");
+        return;
+      }
+      storeState.adminSubjects = subs().filter((x) => x.id !== s.id);
+      selectedSubIds.delete(s.id);
+      STORE.save();
+      showToast(`已删除科目「${s.name}」`);
+      render();
+    }
+  });
+
+  document.getElementById("subjectForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const departmentId = Number(document.getElementById("subDeptSelect").value);
+    const departmentName = depts().find((d) => d.id === departmentId)?.name || "";
+    const name = document.getElementById("subNameInput").value.trim();
+    const color = document.getElementById("subColorInput").value;
+    if (editingSubId) {
+      const s = subs().find((x) => x.id === editingSubId);
+      const oldName = s?.name;
+      if (s) Object.assign(s, { departmentId, departmentName, name, color });
+      if (oldName && oldName !== name) {
+        [...storeState.ownBanks, ...storeState.sharedBanks].forEach((b) => { if (b.subject === oldName) b.subject = name; });
+        [...storeState.ownPapers, ...storeState.sharedPapers].forEach((p) => { if (p.subject === oldName) p.subject = name; });
+        storeState.exams.forEach((ex) => { if (ex.subject === oldName) ex.subject = name; });
+        storeState.studentExams.forEach((ex) => { if (ex.subject === oldName) ex.subject = name; });
+      }
+      showToast("科目字典已更新，并已同步关联名称");
+    } else {
+      storeState.adminSubjects.push({ id: Date.now(), departmentId, departmentName, name, color, bankCount: 0, paperCount: 0, examCount: 0 });
+      showToast(`已新建科目「${name}」`);
+    }
+    STORE.save();
+    document.getElementById("subjectDialog").close();
+    render();
+  });
+
+  document.getElementById("subjDeptFilter").addEventListener("change", (e) => {
+    filterDeptId = e.target.value;
+    render();
+  });
+
+  document.getElementById("openMergeBtn").addEventListener("click", () => {
+    const picked = subs().filter((s) => selectedSubIds.has(s.id));
+    const deptIds = new Set(picked.map((s) => s.departmentId));
+    if (deptIds.size > 1) {
+      showToast("仅支持合并同一系部下的科目", "danger");
+      return;
+    }
+    document.getElementById("mergeSourceSummary").innerHTML = picked.map((s) =>
+      `<div>· <strong>${escapeHtml(s.name)}</strong>（题库 ${s.bankCount} / 试卷 ${s.paperCount} / 考试 ${s.examCount}）</div>`
+    ).join("");
+    document.getElementById("mergeTargetSelect").innerHTML = picked.map((s) =>
+      `<option value="${s.id}">${escapeHtml(s.name)}（现有题库 ${s.bankCount}）</option>`
+    ).join("");
+    openModal(document.getElementById("mergeDialog"));
+  });
+
+  document.getElementById("mergeForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const targetId = Number(document.getElementById("mergeTargetSelect").value);
+    const target = subs().find((s) => s.id === targetId);
+    if (!target) return;
+    const mergedCount = STORE.mergeSubjects([...selectedSubIds], targetId);
+    selectedSubIds.clear();
+    document.getElementById("mergeDialog").close();
+    showToast(`已将 ${mergedCount} 个科目事务合并至「${target.name}」（教师/学生端已同步）`);
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

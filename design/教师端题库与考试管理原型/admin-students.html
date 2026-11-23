@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>学生账号管理 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="admin" data-active="students"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>学生账号管理</h1>
+          <span class="count-label" id="stuCountLabel">在籍学生</span>
+        </div>
+        <div class="page-actions">
+          <button class="button outline" id="openImportStuBtn" type="button"><span data-icon="upload"></span><span>批量导入</span></button>
+          <button class="button primary" id="openCreateStuBtn" type="button"><span data-icon="plus"></span><span class="new-label">新建学生</span></button>
+        </div>
+      </header>
+
+      <section class="filter-bar">
+        <label class="search-box" style="min-width:220px;flex:1">
+          <span class="search-icon" data-icon="search"></span>
+          <input id="stuSearch" type="search" placeholder="搜索学号、姓名或班级">
+        </label>
+        <select class="filter-select" id="stuClassFilter" aria-label="按班级筛选" style="height:42px"></select>
+        <select class="filter-select" id="stuPwdFilter" aria-label="按密码状态筛选" style="height:42px">
+          <option value="">全部密码状态</option>
+          <option value="default">仍为默认密码</option>
+          <option value="changed">已改密</option>
+        </select>
+      </section>
+
+      <section class="section-card">
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:40px"><input class="check-box" type="checkbox" id="selectAllStus" aria-label="全选本页学生"></th>
+                <th>学号</th>
+                <th>姓名</th>
+                <th>所在班级</th>
+                <th>密码状态</th>
+                <th>累计作答</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="stuBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination" id="stuPagination">
+          <div class="page-summary" id="stuPageSummary"></div>
+          <div class="pager" id="stuPager"></div>
+        </div>
+      </section>
+
+      <div class="batch-bar" id="stuBatchBar" hidden>
+        <div class="batch-bar-info">已选中 <strong id="stuSelCount">0</strong> 名学生</div>
+        <div class="batch-bar-actions">
+          <button class="button small primary" id="batchResetStuPwdBtn" type="button"><span data-icon="refresh"></span><span>批量重置为默认密码</span></button>
+          <button class="button small ghost" id="clearStuSelBtn" type="button">取消</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 新建学生弹窗 -->
+<dialog id="createStuDialog">
+  <form id="createStuForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">新建学生账号</h2>
+      <button class="dialog-close" type="button" data-close-dialog="createStuDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label for="newStuNo">学号（登录账号）</label><input id="newStuNo" required placeholder="例如：202605049"></div>
+      <div class="field"><label for="newStuName">学生姓名</label><input id="newStuName" required placeholder="例如：许诺"></div>
+      <div class="field"><label for="newStuClass">所属班级</label><select id="newStuClass"></select></div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="createStuDialog">取消</button>
+      <button class="button primary" type="submit">创建（默认密码 wxls12345）</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 批量导入学生预检弹窗 -->
+<dialog id="importStuDialog" style="width:min(620px, calc(100vw - 24px))">
+  <form id="importStuForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">全校学生批量导入（Excel / CSV 预检）</h2>
+      <button class="dialog-close" type="button" data-close-dialog="importStuDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="stuCsvInput">粘贴学号、姓名、班级（每行一条）</label>
+        <textarea id="stuCsvInput" rows="4" style="font-family:ui-monospace,monospace;font-size:12px">202605081,沈思琪,24普5
+202605082,杨泽宇,24普5
+202604083,韩诺依,25普职融通4班
+202405001,林雨桐,24普5</textarea>
+      </div>
+      <div id="stuImportPreview"></div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="importStuDialog">取消</button>
+      <button class="button primary" type="submit" id="confirmImportStuBtn">导入有效行</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { pageItems, pageNumbers, escapeHtml, icon, normalize } = window.DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const students = storeState.students;
+  const teacherClasses = storeState.classes;
+  const { initShell, showToast, openModal } = window.STAGE_SHELL;
+  initShell();
+
+  const selectedIds = new Set();
+  let query = "";
+  let classFilter = "";
+  let pwdFilter = "";
+  let page = 1;
+  const pageSize = 10;
+
+  const classSel = document.getElementById("stuClassFilter");
+  classSel.innerHTML = '<option value="">全部班级</option>' + teacherClasses.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+  document.getElementById("newStuClass").innerHTML = teacherClasses.map((c) => `<option value="${escapeHtml(c.name)}">${escapeHtml(c.name)}</option>`).join("");
+
+  function syncStudentToRoster(stu, action = "add") {
+    const cls = teacherClasses.find((c) => c.id === stu.classId || c.name === stu.className);
+    if (!cls) return;
+    const roster = STORE.getRoster(cls.id);
+    if (action === "add") {
+      if (!roster.some((r) => r.studentNo === stu.studentNo)) {
+        roster.unshift({ ...stu, classId: cls.id, avgScore: stu.avgScore || "—" });
+      }
+      cls.studentCount = roster.length;
+    } else if (action === "reset") {
+      const rStu = roster.find((r) => r.studentNo === stu.studentNo || r.id === stu.id);
+      if (rStu) rStu.mustResetPwd = true;
+    }
+  }
+
+  function getFiltered() {
+    const nq = normalize(query);
+    return students.filter((s) => {
+      if (classFilter && s.className !== classFilter) return false;
+      if (pwdFilter === "default" && !s.mustResetPwd) return false;
+      if (pwdFilter === "changed" && s.mustResetPwd) return false;
+      return !nq || normalize(`${s.studentNo} ${s.name} ${s.className}`).includes(nq);
+    });
+  }
+
+  function syncSelection(visible) {
+    document.getElementById("selectAllStus").checked = visible.length > 0 && visible.every((s) => selectedIds.has(s.id));
+    document.getElementById("stuBatchBar").hidden = selectedIds.size === 0;
+    document.getElementById("stuSelCount").textContent = String(selectedIds.size);
+  }
+
+  function render() {
+    const list = getFiltered();
+    const paging = pageItems(list.length, page, pageSize);
+    page = paging.current;
+    const visible = list.slice(paging.start, paging.end);
+
+    document.getElementById("stuCountLabel").textContent = `${students.length} 名在籍学生 · 筛选 ${list.length} 名`;
+    document.getElementById("stuBody").innerHTML = visible.length ? visible.map((s) => `
+      <tr>
+        <td><input class="check-box" type="checkbox" data-stu-check="${s.id}" ${selectedIds.has(s.id) ? "checked" : ""}></td>
+        <td class="num">${escapeHtml(s.studentNo)}</td>
+        <td style="font-weight:650">${escapeHtml(s.name)}</td>
+        <td>${escapeHtml(s.className)}</td>
+        <td><span class="pill-badge ${s.mustResetPwd ? "warn" : "success"}">${s.mustResetPwd ? "仍为默认密码" : "已改密"}</span></td>
+        <td class="num">${s.attemptCount} 次</td>
+        <td class="actions-cell">
+          <button class="button small outline" type="button" data-reset-stu="${s.id}">重置密码</button>
+        </td>
+      </tr>
+    `).join("") : '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--muted)">暂无匹配学生</td></tr>';
+
+    document.getElementById("stuPagination").style.display = list.length ? "flex" : "none";
+    document.getElementById("stuPageSummary").textContent = list.length ? `第 ${paging.current} / ${paging.totalPages} 页 · 共 ${list.length} 名` : "";
+    document.getElementById("stuPager").innerHTML = list.length <= pageSize ? "" : `
+      <button class="page-button" type="button" data-page="${paging.current - 1}" ${paging.current === 1 ? "disabled" : ""}>${icon("chevronLeft", 16)}</button>
+      ${pageNumbers(paging.current, paging.totalPages).map((item) => item === "…"
+        ? '<span class="page-gap">…</span>'
+        : `<button class="page-button${item === paging.current ? " active" : ""}" type="button" data-page="${item}">${item}</button>`
+      ).join("")}
+      <button class="page-button" type="button" data-page="${paging.current + 1}" ${paging.current === paging.totalPages ? "disabled" : ""}>${icon("chevronRight", 16)}</button>
+    `;
+    syncSelection(visible);
+  }
+
+  function previewImportRows() {
+    const existingNos = new Set(students.map((s) => s.studentNo));
+    const parsed = document.getElementById("stuCsvInput").value.split(/\r?\n/).map((line, i) => {
+      const cols = line.split(/[,，\t]/).map((c) => c.trim());
+      if (!line.trim()) return null;
+      const [studentNo, name, className] = cols;
+      let err = "";
+      if (!studentNo || !name || !className) err = "字段缺失";
+      else if (existingNos.has(studentNo)) err = "学号已存在，跳过";
+      return { row: i + 1, studentNo, name, className, err };
+    }).filter(Boolean);
+    const valid = parsed.filter((r) => !r.err);
+    document.getElementById("stuImportPreview").innerHTML = `
+      <div style="font-size:12px;color:var(--muted);margin-bottom:8px">预检结果：共 ${parsed.length} 行，有效 <strong style="color:var(--success)">${valid.length}</strong> 行，冲突/异常 <strong style="color:var(--danger)">${parsed.length - valid.length}</strong> 行</div>
+      <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
+        ${parsed.map((r) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-bottom:1px solid var(--surface-high);font-size:12.5px">
+            <span>#${r.row} ${escapeHtml(r.studentNo || "—")} · ${escapeHtml(r.name || "—")} · ${escapeHtml(r.className || "—")}</span>
+            <span class="pill-badge ${r.err ? "warn" : "success"}">${r.err || "校验通过"}</span>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    return valid;
+  }
+
+  document.getElementById("stuSearch").addEventListener("input", (e) => { query = e.target.value; page = 1; render(); });
+  classSel.addEventListener("change", (e) => { classFilter = e.target.value; page = 1; render(); });
+  document.getElementById("stuPwdFilter").addEventListener("change", (e) => { pwdFilter = e.target.value; page = 1; render(); });
+  document.getElementById("stuPager").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-page]");
+    if (btn) { page = Number(btn.dataset.page); render(); }
+  });
+  document.getElementById("selectAllStus").addEventListener("change", (e) => {
+    const list = getFiltered();
+    const paging = pageItems(list.length, page, pageSize);
+    list.slice(paging.start, paging.end).forEach((s) => {
+      if (e.target.checked) selectedIds.add(s.id); else selectedIds.delete(s.id);
+    });
+    render();
+  });
+  document.getElementById("stuBody").addEventListener("change", (e) => {
+    const cb = e.target.closest("[data-stu-check]");
+    if (!cb) return;
+    const sid = Number(cb.dataset.stuCheck);
+    if (cb.checked) selectedIds.add(sid); else selectedIds.delete(sid);
+    const list = getFiltered();
+    const paging = pageItems(list.length, page, pageSize);
+    syncSelection(list.slice(paging.start, paging.end));
+  });
+  document.getElementById("stuBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-reset-stu]");
+    if (!btn) return;
+    const stu = students.find((s) => s.id === Number(btn.dataset.resetStu));
+    if (stu) {
+      stu.mustResetPwd = true;
+      syncStudentToRoster(stu, "reset");
+      STORE.save();
+      showToast(`已重置「${stu.name}」密码为默认密码`);
+      render();
+    }
+  });
+  document.getElementById("batchResetStuPwdBtn").addEventListener("click", () => {
+    students.forEach((s) => {
+      if (selectedIds.has(s.id)) {
+        s.mustResetPwd = true;
+        syncStudentToRoster(s, "reset");
+      }
+    });
+    STORE.save();
+    showToast(`已批量重置 ${selectedIds.size} 名学生密码`);
+    selectedIds.clear();
+    render();
+  });
+  document.getElementById("clearStuSelBtn").addEventListener("click", () => { selectedIds.clear(); render(); });
+
+  document.getElementById("openCreateStuBtn").addEventListener("click", () => {
+    document.getElementById("createStuForm").reset();
+    openModal(document.getElementById("createStuDialog"));
+  });
+  document.getElementById("createStuForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const studentNo = document.getElementById("newStuNo").value.trim();
+    const name = document.getElementById("newStuName").value.trim();
+    const className = document.getElementById("newStuClass").value;
+    const cls = teacherClasses.find((c) => c.name === className);
+    const stu = { id: Date.now(), studentNo, name, classId: cls?.id, className, mustResetPwd: true, attemptCount: 0, avgScore: "—" };
+    students.unshift(stu);
+    syncStudentToRoster(stu, "add");
+    STORE.save();
+    document.getElementById("createStuDialog").close();
+    showToast(`已新建学生「${name}」（学号 ${studentNo}）`);
+    page = 1;
+    render();
+  });
+
+  document.getElementById("openImportStuBtn").addEventListener("click", () => {
+    previewImportRows();
+    openModal(document.getElementById("importStuDialog"));
+  });
+  document.getElementById("stuCsvInput").addEventListener("input", previewImportRows);
+  document.getElementById("importStuForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const valid = previewImportRows();
+    if (!valid.length) { showToast("没有可导入的新增行", "danger"); return; }
+    valid.forEach((r, idx) => {
+      const cls = teacherClasses.find((c) => c.name === r.className);
+      const stu = { id: Date.now() + idx, studentNo: r.studentNo, name: r.name, classId: cls?.id, className: r.className, mustResetPwd: true, attemptCount: 0, avgScore: "—" };
+      students.unshift(stu);
+      syncStudentToRoster(stu, "add");
+    });
+    STORE.save();
+    document.getElementById("importStuDialog").close();
+    showToast(`已成功导入 ${valid.length} 名学生`);
+    page = 1;
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

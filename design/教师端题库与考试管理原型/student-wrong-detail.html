@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>错题回顾与重做 · 学生端</title>
+<link rel="stylesheet" href="./assets/student.css?v=20261123-1">
+</head>
+<body data-student-page="wrong-detail">
+<div class="stu-shell">
+  <header class="stu-header">
+    <div class="stu-header-row">
+      <a class="stu-icon-back" href="./student-wrong.html" aria-label="返回错题列表">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </a>
+      <h1 class="stu-nav-title" id="wdTitle" style="flex:1">错题回顾</h1>
+      <span id="wdCountBadge" style="font-size:13px;color:var(--stu-muted);flex-shrink:0">0 道</span>
+    </div>
+    <div class="stu-segmented" id="wdModeSeg">
+      <button class="stu-seg-btn active" type="button" data-wd-mode="memory">记忆模式</button>
+      <button class="stu-seg-btn" type="button" data-wd-mode="redo">重做模式</button>
+    </div>
+  </header>
+
+  <main class="stu-main" id="wdMain"></main>
+
+  <nav class="exam-bottom-nav" id="wdRedoNav" hidden aria-label="错题重做翻页">
+    <button class="nav-pill-btn prev" id="wdPrevBtn" type="button">上一题</button>
+    <span id="wdProgressText" style="font-size:13px;font-weight:600;color:var(--stu-muted);font-variant-numeric:tabular-nums">1 / 3</span>
+    <button class="nav-pill-btn next" id="wdNextBtn" type="button">下一题</button>
+  </nav>
+</div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261123-1"></script>
+<script src="./assets/student.js?v=20261123-1"></script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>试卷管理 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/papers.css?v=20261118-5">
+</head>
+<body data-paper-page="list">
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="papers"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>试卷管理</h1>
+          <span id="paperTotalLabel" class="count-label">5 份试卷</span>
+        </div>
+        <div class="page-actions">
+          <button class="button soft" id="findSharedPaperBtn" type="button"><span data-icon="share"></span><span class="find-shared-label">系部共享试卷</span></button>
+          <a class="button primary" href="./paper-detail.html?mode=create"><span data-icon="plus"></span><span class="new-label">新建试卷</span></a>
+        </div>
+      </header>
+
+      <div class="mobile-scope-tabs" id="mobilePaperTabs">
+        <button class="mobile-scope-tab active" type="button" data-paper-scope="own">我的试卷 <span id="mobOwnPaperCount">5</span></button>
+        <button class="mobile-scope-tab" type="button" data-paper-scope="shared">系部共享 <span id="mobSharedPaperCount">3</span></button>
+      </div>
+
+      <section aria-label="试卷筛选">
+        <div class="search-toolbar">
+          <label class="search-box" id="paperSearchBox">
+            <span class="search-icon" data-icon="search"></span>
+            <span class="sr-only">搜索试卷</span>
+            <input id="paperSearchInput" type="search" autocomplete="off" placeholder="搜索试卷名称或科目（/）">
+            <span class="search-hint" aria-hidden="true">/</span>
+            <button class="search-clear" id="paperSearchClear" type="button" aria-label="清除搜索"><span data-icon="x"></span></button>
+          </label>
+          <select class="filter-select" id="paperSortSelect" aria-label="排序方式" style="height:42px">
+            <option value="recent">最近更新</option>
+            <option value="published">发布次数最多</option>
+            <option value="name">名称排序</option>
+          </select>
+        </div>
+      </section>
+
+      <div class="navigator-layout">
+        <aside class="facets" id="paperFacets" aria-label="按范围与科目浏览"></aside>
+
+        <section class="result-panel" aria-live="polite">
+          <div class="result-head">
+            <div class="result-title"><span id="paperResultTitle">我的试卷</span><small id="paperResultCount">5 份</small></div>
+            <span class="scope-state" id="paperScopeState">自有 + 已收藏引用</span>
+          </div>
+          <div class="bank-list" id="paperList"></div>
+          <div class="empty-state" id="paperEmptyState" hidden>
+            <div class="empty-icon"><span data-icon="layers"></span></div>
+            <div class="empty-title">没有找到试卷</div>
+            <button class="button outline small" id="clearPaperFilterBtn" type="button">清除筛选</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script src="./assets/papers.js?v=20261118-5"></script>
+</body>
+</html>
