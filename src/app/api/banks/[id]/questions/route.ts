@@ -1,4 +1,4 @@
-// 题目列表（按 type/difficulty 过滤分页）/ 新建（PRD §11）
+// 题目列表（支持题干搜索 + unit/knowledgePoint/type/difficulty 多维筛选 + 同系部只读）/ 新建
 import type { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -6,42 +6,78 @@ import { ok, fail, parsePagination } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { questionInputSchema } from "@/lib/validations/question";
 import { buildQuestionData } from "@/lib/question-data";
-import { classifyQuestionDuplicate, InvalidQuestionIdentityError, loadBankQuestionIdentityGroups, lockQuestionBank, QuestionBankNotFoundError } from "@/lib/question-duplicates";
+import {
+  classifyQuestionDuplicate,
+  InvalidQuestionIdentityError,
+  loadBankQuestionIdentityGroups,
+  lockQuestionBank,
+  QuestionBankNotFoundError,
+} from "@/lib/question-duplicates";
 import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff } from "@/lib/question";
+import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
+
   const { id } = await params;
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
+  const bank = await prisma.questionBank.findUnique({
+    where: { id: bankId },
+    include: {
+      teacher: { select: { name: true } },
+      subjectRef: { select: { name: true } },
+    },
+  });
   if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权查看该题库");
+  if (!canReadBank(teacher, bank)) return fail("FORBIDDEN", "无权查看该题库");
 
   const sp = req.nextUrl.searchParams;
+  const qParam = sp.get("q")?.trim();
   const typeParam = sp.get("type");
   const diffParam = sp.get("difficulty");
+  const unitParam = sp.get("unit");
+  const kpParam = sp.get("knowledgePoint");
   const { page, pageSize, skip, take } = parsePagination(sp);
 
   const where: Prisma.QuestionWhereInput = { bankId };
+  if (qParam) {
+    const terms = qParam.split(/\s+/).filter(Boolean);
+    if (terms.length > 0) {
+      where.AND = terms.map((term) => ({
+        OR: [
+          { stem: { contains: term } },
+          { unit: { contains: term } },
+          { knowledgePoint: { contains: term } },
+        ],
+      }));
+    }
+  }
   if (typeParam && (QUESTION_TYPES as readonly string[]).includes(typeParam)) {
     where.type = typeParam as QType;
   }
   if (diffParam && (DIFFICULTIES as readonly string[]).includes(diffParam)) {
     where.difficulty = diffParam as Diff;
   }
+  if (unitParam !== null) {
+    where.unit = unitParam === "__EMPTY__" ? null : unitParam;
+  }
+  if (kpParam !== null) {
+    where.knowledgePoint = kpParam === "__EMPTY__" ? null : kpParam;
+  }
 
-  const [total, items] = await Promise.all([
+  const [total, items, unitGroups, kpGroups, savedRecord] = await Promise.all([
     prisma.question.count({ where }),
     prisma.question.findMany({
       where,
       skip,
       take,
       orderBy: { id: "desc" },
-      // 教师端可见 answer（仅学生下发接口才屏蔽 answer）
       select: {
         id: true,
         type: true,
@@ -55,7 +91,29 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         knowledgePoint: true,
       },
     }),
+    prisma.question.groupBy({ by: ["unit"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["knowledgePoint"], where: { bankId }, _count: { _all: true } }),
+    bank.createdBy === teacher.id
+      ? Promise.resolve(null)
+      : prisma.teacherSavedBank.findUnique({
+          where: { teacherId_bankId: { teacherId: teacher.id, bankId } },
+        }),
   ]);
+
+  const toFacetList = (rows: { val: string | null; count: number }[]) => {
+    const map = new Map<string, number>();
+    for (const r of rows) {
+      const k = (r.val ?? "").trim();
+      map.set(k, (map.get(k) ?? 0) + r.count);
+    }
+    return [...map.entries()]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (a.value === "") return 1;
+        if (b.value === "") return -1;
+        return a.value.localeCompare(b.value, "zh-CN");
+      });
+  };
 
   return ok({
     items,
@@ -63,7 +121,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     pageSize,
     total,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    bank: { id: bank.id, name: bank.name },
+    units: toFacetList(unitGroups.map((r) => ({ val: r.unit, count: r._count._all }))),
+    knowledgePoints: toFacetList(
+      kpGroups.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
+    ),
+    bank: {
+      id: bank.id,
+      name: bank.name,
+      subject: bank.subjectRef?.name ?? bank.subject ?? null,
+      visibility: bank.visibility,
+      allowSelfPractice: bank.allowSelfPractice,
+      isOwner: bank.createdBy === teacher.id,
+      isSaved: Boolean(savedRecord),
+      ownerName: bank.teacher.name,
+    },
   });
 }
 

@@ -1,24 +1,37 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
-  Pencil, Trash2, X, ArrowLeft, Clock, Users,
-  RotateCcw, Shuffle, ChevronDown, ListOrdered, Archive, BarChart3,
+  Archive,
+  ArrowLeft,
+  BarChart3,
+  ChevronDown,
+  Clock,
+  Copy,
+  ListOrdered,
+  Lock,
+  Pencil,
+  RotateCcw,
+  Shuffle,
+  Trash2,
+  Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,
-  DialogClose,
+  DialogDescription,
 } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -30,7 +43,7 @@ import {
   AlertDialogCancel,
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
-import { Checkbox } from "@/components/ui/checkbox";
+import { SubjectCombobox, type SubjectOption } from "@/components/teacher/subject-combobox";
 import { cn } from "@/lib/utils";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -52,12 +65,17 @@ type Question = {
   answer: unknown;
   analysis: string | null;
   sourceId: number | null;
+  sourceBankName: string | null;
 };
 
 type Exam = {
   id: number;
   name: string;
   type: "EXAM" | "PRACTICE";
+  subjectId: number | null;
+  subject: string | null;
+  paperId: number | null;
+  paperName: string | null;
   allowRepeat: boolean;
   repeatLimit: number | null;
   deadline: string | null;
@@ -66,86 +84,165 @@ type Exam = {
   shuffleOptions: boolean;
   attemptCount: number;
   classes: ClassInfo[];
+  lockedClassIds: number[];
   questions: Question[];
   createdAt: string;
   deletedAt: string | null;
 };
 
-type EditForm = {
-  name: string;
-  type: "EXAM" | "PRACTICE";
-  allowRepeat: boolean;
-  repeatLimit: string;
-  deadlineDate: string;
-  deadlineTime: string;
-  timeLimitMin: string;
-  shuffleQuestions: boolean;
-  shuffleOptions: boolean;
-};
-
-export function ExamDetail({ exam: initial }: { exam: Exam }) {
+export function ExamDetail({
+  exam: initial,
+  allClasses,
+  subjects,
+}: {
+  exam: Exam;
+  allClasses: ClassInfo[];
+  subjects: SubjectOption[];
+}) {
   const router = useRouter();
   const [exam, setExam] = useState(initial);
   const [questions, setQuestions] = useState(initial.questions);
-  const [questionsOpen, setQuestionsOpen] = useState(false);
+  const [questionsOpen, setQuestionsOpen] = useState(true);
   const [editOpen, setEditOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [deleteExamOpen, setDeleteExamOpen] = useState(false);
   const [deleteQTarget, setDeleteQTarget] = useState<Question | null>(null);
   const [busy, setBusy] = useState(false);
+
   const isArchived = !!exam.deletedAt;
+  const hasAttempts = exam.attemptCount > 0;
 
-  const initDeadline = initial.deadline ? new Date(initial.deadline).toISOString().slice(0, 16) : "";
-  const [editForm, setEditForm] = useState<EditForm>({
-    name: initial.name,
-    type: initial.type,
-    allowRepeat: initial.allowRepeat,
-    repeatLimit: initial.repeatLimit?.toString() ?? "",
-    deadlineDate: initDeadline.slice(0, 10),
-    deadlineTime: initDeadline.slice(11, 16),
-    timeLimitMin: initial.timeLimitSec ? Math.floor(initial.timeLimitSec / 60).toString() : "",
-    shuffleQuestions: initial.shuffleQuestions,
-    shuffleOptions: initial.shuffleOptions,
-  });
+  // 编辑弹窗状态
+  const initDeadline = exam.deadline ? new Date(exam.deadline).toISOString().slice(0, 16) : "";
+  const [editName, setEditName] = useState(exam.name);
+  const [editType, setEditType] = useState<"EXAM" | "PRACTICE">(exam.type);
+  const [editSubjectId, setEditSubjectId] = useState<number | null>(exam.subjectId);
+  const [editSubjectName, setEditSubjectName] = useState(exam.subject ?? "");
+  const [editClassIds, setEditClassIds] = useState<number[]>(exam.classes.map((c) => c.id));
+  const [editDeadlineDate, setEditDeadlineDate] = useState(initDeadline.slice(0, 10));
+  const [editDeadlineTime, setEditDeadlineTime] = useState(initDeadline.slice(11, 16) || "23:59");
+  const [editTimeLimitMin, setEditTimeLimitMin] = useState(
+    exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "",
+  );
+  const [editAllowRepeat, setEditAllowRepeat] = useState(exam.allowRepeat);
+  const [editRepeatLimit, setEditRepeatLimit] = useState(exam.repeatLimit?.toString() ?? "");
+  const [editShuffleQ, setEditShuffleQ] = useState(exam.shuffleQuestions);
+  const [editShuffleO, setEditShuffleO] = useState(exam.shuffleOptions);
 
-  function setEF<K extends keyof EditForm>(k: K, v: EditForm[K]) {
-    setEditForm((f) => ({ ...f, [k]: v }));
+  // 复制考试弹窗状态
+  const [copyName, setCopyName] = useState(`${exam.name}（副本）`);
+  const [copyClassIds, setCopyClassIds] = useState<number[]>(exam.classes.map((c) => c.id));
+  const [copyDeadline, setCopyDeadline] = useState("");
+
+  function openEdit() {
+    const dl = exam.deadline ? new Date(exam.deadline).toISOString().slice(0, 16) : "";
+    setEditName(exam.name);
+    setEditType(exam.type);
+    setEditSubjectId(exam.subjectId);
+    setEditSubjectName(exam.subject ?? "");
+    setEditClassIds(exam.classes.map((c) => c.id));
+    setEditDeadlineDate(dl.slice(0, 10));
+    setEditDeadlineTime(dl.slice(11, 16) || "23:59");
+    setEditTimeLimitMin(exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "");
+    setEditAllowRepeat(exam.allowRepeat);
+    setEditRepeatLimit(exam.repeatLimit?.toString() ?? "");
+    setEditShuffleQ(exam.shuffleQuestions);
+    setEditShuffleO(exam.shuffleOptions);
+    setEditOpen(true);
   }
 
-  function deadlineValue() {
-    if (!editForm.deadlineDate) return null;
-    return `${editForm.deadlineDate}T${editForm.deadlineTime || "23:59"}`;
-  }
-
-  async function saveEdit() {
+  async function saveEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (editClassIds.length === 0) {
+      toast.error("至少保留一个参与班级");
+      return;
+    }
     setBusy(true);
     try {
-      const dl = deadlineValue();
-      const payload = {
-        name: editForm.name.trim(),
-        type: editForm.type,
-        allowRepeat: editForm.allowRepeat,
-        repeatLimit: editForm.allowRepeat && editForm.repeatLimit ? Number(editForm.repeatLimit) : null,
-        deadline: dl || null,
-        timeLimitSec: editForm.timeLimitMin ? Number(editForm.timeLimitMin) * 60 : null,
-        shuffleQuestions: editForm.shuffleQuestions,
-        shuffleOptions: editForm.shuffleOptions,
-      };
+      const dl = editDeadlineDate ? `${editDeadlineDate}T${editDeadlineTime || "23:59"}` : null;
       const res = await fetch(`/api/exams/${exam.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          name: editName.trim(),
+          type: editType,
+          subjectId: editSubjectId,
+          subjectName: editSubjectName.trim() || null,
+          classIds: editClassIds,
+          allowRepeat: editAllowRepeat,
+          repeatLimit: editAllowRepeat && editRepeatLimit ? Number(editRepeatLimit) : null,
+          deadline: dl ? new Date(dl).toISOString() : null,
+          timeLimitSec: editTimeLimitMin ? Number(editTimeLimitMin) * 60 : null,
+          shuffleQuestions: editShuffleQ,
+          shuffleOptions: editShuffleO,
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "保存失败");
-      toast.success("已保存");
-      setExam((e) => ({
-        ...e,
-        ...payload,
-        deadline: payload.deadline ? new Date(payload.deadline).toISOString() : null,
-      }));
+      toast.success("考试信息、参与班级与科目已保存");
       setEditOpen(false);
+      setExam((prev) => ({
+        ...prev,
+        name: editName.trim(),
+        type: editType,
+        subjectId: editSubjectId,
+        subject: editSubjectName.trim() || null,
+        classes: allClasses.filter((c) => editClassIds.includes(c.id)),
+        deadline: dl ? new Date(dl).toISOString() : null,
+        timeLimitSec: editTimeLimitMin ? Number(editTimeLimitMin) * 60 : null,
+        allowRepeat: editAllowRepeat,
+        repeatLimit: editAllowRepeat && editRepeatLimit ? Number(editRepeatLimit) : null,
+        shuffleQuestions: editShuffleQ,
+        shuffleOptions: editShuffleO,
+      }));
+      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restoreExam() {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/exams/${exam.id}/restore`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "恢复失败");
+      toast.success("已恢复上架");
+      setExam((prev) => ({ ...prev, deletedAt: null }));
+      router.refresh();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "恢复失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitCopy(e: React.FormEvent) {
+    e.preventDefault();
+    if (copyClassIds.length === 0) {
+      toast.error("请至少选择一个参与班级");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/exams/${exam.id}/copy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: copyName.trim(),
+          classIds: copyClassIds,
+          deadline: copyDeadline ? new Date(copyDeadline).toISOString() : null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "复制失败");
+      toast.success("已复制考试，正前往新考试详情…");
+      setCopyOpen(false);
+      router.push(`/teacher/exams/${json.data.id}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "复制失败");
     } finally {
       setBusy(false);
     }
@@ -156,11 +253,11 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
     try {
       const res = await fetch(`/api/exams/${exam.id}`, { method: "DELETE" });
       const json = await res.json();
-      if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "删除失败");
-      toast.success(json.data.softDeleted ? "已下架（有作答记录）" : "已删除");
+      if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "操作失败");
+      toast.success(json.data.softDeleted ? "已下架（保留历史作答记录）" : "已删除");
       router.push("/teacher/exams");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "删除失败");
+      toast.error(err instanceof Error ? err.message : "操作失败");
       setBusy(false);
     }
   }
@@ -171,7 +268,7 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
       const res = await fetch(`/api/exams/${exam.id}/questions/${q.id}`, { method: "DELETE" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "删除失败");
-      toast.success(`已从试卷移除第 ${q.order} 题`);
+      toast.success(`已从试卷快照移除第 ${q.order} 题`);
       setDeleteQTarget(null);
       setQuestions((prev) => prev.filter((x) => x.id !== q.id));
     } catch (err) {
@@ -181,60 +278,90 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
     }
   }
 
-  const totalScore = questions.reduce((s, q) => s + q.score, 0);
+  const totalScore = Math.round(questions.reduce((s, q) => s + q.score, 0) * 100) / 100;
 
   return (
     <div className="flex flex-col gap-6">
-      {/* 顶部操作栏 */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/exams")}>
           <ArrowLeft className="size-4" />
-          返回列表
+          返回考试列表
         </Button>
-        <div className="flex gap-2">
-          {exam.attemptCount > 0 && (
-            <Button variant="outline" size="sm" onClick={() => router.push(`/teacher/exams/${exam.id}/stats`)}>
-              <BarChart3 className="size-4" />
-              成绩统计
-            </Button>
-          )}
-          {!isArchived && (
+
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.push(`/teacher/exams/${exam.id}/stats`)}
+          >
+            <BarChart3 className="size-4" />
+            成绩统计
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setCopyName(`${exam.name}（副本）`);
+              setCopyClassIds(exam.classes.map((c) => c.id));
+              setCopyDeadline("");
+              setCopyOpen(true);
+            }}
+          >
+            <Copy className="size-4" />
+            复制考试
+          </Button>
+          {!isArchived ? (
             <>
-              <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+              <Button variant="outline" size="sm" onClick={openEdit}>
                 <Pencil className="size-4" />
-                编辑信息
+                编辑信息与班级
               </Button>
               <Button variant="destructive" size="sm" onClick={() => setDeleteExamOpen(true)}>
                 <Trash2 className="size-4" />
-                删除考试
+                {hasAttempts ? "下架" : "删除"}
               </Button>
             </>
+          ) : (
+            <Button size="sm" disabled={busy} onClick={restoreExam}>
+              <RotateCcw className="size-4" />
+              恢复上架
+            </Button>
           )}
         </div>
       </div>
 
-      {/* 已下架提示 */}
       {isArchived && (
-        <div className="flex items-center gap-3 rounded-xl border border-outline-variant bg-surface-container px-5 py-3.5 text-sm text-on-surface-variant">
-          <Archive className="size-4 shrink-0" />
-          <span>
-            该考试已于 {exam.deletedAt ? new Date(exam.deletedAt).toLocaleString("zh-CN") : ""} 下架（软删除），
-            学生无法访问，历史作答数据完整保留。
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container px-5 py-3.5 text-sm text-on-surface-variant">
+          <div className="flex items-center gap-2.5">
+            <Archive className="size-4 shrink-0" />
+            <span>
+              该考试已下架归档，学生端不可访问，历史作答数据完整保留，可随时恢复上架。
+            </span>
+          </div>
+          <Button size="sm" disabled={busy} onClick={restoreExam}>
+            恢复上架
+          </Button>
         </div>
       )}
 
-      {/* 考试信息卡 */}
       <div className="rounded-2xl border border-outline-variant bg-surface-container-lowest p-5">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-bold text-on-surface">{exam.name}</h1>
           <Badge variant={exam.type === "EXAM" ? "danger" : "primary"}>
             {exam.type === "EXAM" ? "考试" : "练习"}
           </Badge>
+          {exam.subject && <Badge variant="neutral">{exam.subject}</Badge>}
+          {exam.paperId && exam.paperName && (
+            <Link href={`/teacher/papers/${exam.paperId}`}>
+              <Badge variant="primary">标准试卷：{exam.paperName}</Badge>
+            </Link>
+          )}
         </div>
 
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-on-surface-variant">
-          <span>{questions.length} 道题 · 共 {totalScore} 分</span>
+          <span>
+            {questions.length} 道快照题 · 共 {totalScore} 分
+          </span>
           <span>{exam.attemptCount} 次作答</span>
           {exam.timeLimitSec && (
             <span className="flex items-center gap-1">
@@ -242,9 +369,9 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
               {Math.floor(exam.timeLimitSec / 60)} 分钟
             </span>
           )}
-          {exam.deadline && (
-            <span>截止 {new Date(exam.deadline).toLocaleString("zh-CN")}</span>
-          )}
+          <span>
+            截止：{exam.deadline ? new Date(exam.deadline).toLocaleString("zh-CN") : "不限"}
+          </span>
           {exam.allowRepeat && (
             <span className="flex items-center gap-1">
               <RotateCcw className="size-3.5" />
@@ -254,7 +381,9 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
           {(exam.shuffleQuestions || exam.shuffleOptions) && (
             <span className="flex items-center gap-1">
               <Shuffle className="size-3.5" />
-              {[exam.shuffleQuestions && "随机题序", exam.shuffleOptions && "随机选项"].filter(Boolean).join("、")}
+              {[exam.shuffleQuestions && "随机题序", exam.shuffleOptions && "随机选项"]
+                .filter(Boolean)
+                .join("、")}
             </span>
           )}
           {exam.classes.length > 0 && (
@@ -266,9 +395,8 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
         </div>
       </div>
 
-      {/* 试卷详情（可折叠） */}
-      <div className="flex flex-col gap-0 overflow-hidden rounded-xl border border-outline-variant">
-        {/* 折叠头部 */}
+      {/* 试卷题目快照 */}
+      <div className="flex flex-col overflow-hidden rounded-xl border border-outline-variant">
         <button
           type="button"
           onClick={() => setQuestionsOpen((o) => !o)}
@@ -278,9 +406,11 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
           )}
         >
           <ListOrdered className="size-4 shrink-0 text-on-surface-variant" />
-          <span className="flex-1 text-sm font-medium text-on-surface">试卷详情</span>
+          <span className="flex-1 text-sm font-medium text-on-surface">试卷题目快照</span>
           <span className="text-xs text-on-surface-variant">
-            {questions.length} 道题 · {totalScore} 分
+            {hasAttempts
+              ? `已有 ${exam.attemptCount} 次作答 · 快照已锁定不可删改`
+              : `${questions.length} 题 · 未作答前可移除`}
           </span>
           <ChevronDown
             className={cn(
@@ -290,252 +420,291 @@ export function ExamDetail({ exam: initial }: { exam: Exam }) {
           />
         </button>
 
-        {/* 题目列表 */}
         {questionsOpen && (
-          <div className="flex flex-col gap-0 bg-surface-container-lowest">
-            {questions.length === 0 ? (
-              <div className="px-6 py-12 text-center text-sm text-on-surface-variant">
-                所有题目已被移除。
-              </div>
-            ) : (
-              questions.map((q, idx) => (
-                <div
-                  key={q.id}
-                  className={cn(
-                    "flex gap-4 px-5 py-4",
-                    idx !== questions.length - 1 && "border-b border-outline-variant/50",
-                  )}
-                >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-container text-xs font-semibold text-on-surface-variant">
-                    {q.order}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        variant={
-                          q.type === "SINGLE_CHOICE" ? "primary"
-                            : q.type === "MULTIPLE_CHOICE" ? "warning"
-                            : q.type === "TRUE_FALSE" ? "success"
-                            : "neutral"
-                        }
-                      >
-                        {TYPE_LABEL[q.type] ?? q.type}
-                      </Badge>
-                      <span className="text-xs text-on-surface-variant">{q.score} 分</span>
-                    </div>
-                    <p className="mt-1.5 text-sm text-on-surface line-clamp-3">{q.stem}</p>
-                  </div>
-
-                  {!isArchived && (
-                    <button
-                      type="button"
-                      onClick={() => setDeleteQTarget(q)}
-                      title="从试卷移除"
-                      className="shrink-0 rounded-lg p-1.5 text-on-surface-variant/60 transition hover:bg-danger-container hover:text-danger"
-                    >
-                      <X className="size-4" />
-                    </button>
-                  )}
+          <div className="bg-surface-container-lowest divide-y divide-outline-variant/50">
+            {questions.map((q) => (
+              <div key={q.id} className="flex items-start gap-4 px-5 py-4">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface-container text-xs font-semibold text-on-surface-variant">
+                  {q.order}
                 </div>
-              ))
-            )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Badge variant="primary">{TYPE_LABEL[q.type] ?? q.type}</Badge>
+                    <Badge variant="neutral">{q.score} 分</Badge>
+                    {q.sourceBankName && (
+                      <Badge variant="neutral">来源：{q.sourceBankName}</Badge>
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-sm text-on-surface">{q.stem}</p>
+                </div>
+                {!isArchived && !hasAttempts && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteQTarget(q)}
+                    className="text-danger"
+                  >
+                    移除
+                  </Button>
+                )}
+              </div>
+            ))}
           </div>
         )}
       </div>
 
-      {/* 编辑考试信息 */}
+      {/* 编辑考试信息（含科目与保护性参与班级） */}
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-lg">
-          <form
-            onSubmit={(e) => { e.preventDefault(); saveEdit(); }}
-            className="flex flex-col gap-5"
-          >
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <form onSubmit={saveEdit} className="flex flex-col gap-4">
             <DialogHeader>
-              <DialogTitle>编辑考试信息</DialogTitle>
+              <DialogTitle>编辑考试信息与参与班级</DialogTitle>
+              <DialogDescription>
+                可随时追加新班级；已有学生作答的班级自动锁定不可移除。
+              </DialogDescription>
             </DialogHeader>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="edit-name">名称</Label>
-              <Input
-                id="edit-name"
-                value={editForm.name}
-                onChange={(e) => setEF("name", e.target.value)}
-                maxLength={100}
-              />
-            </div>
+            <div className="flex flex-col gap-3.5">
+              <div className="flex flex-col gap-1.5">
+                <Label>名称</Label>
+                <Input value={editName} onChange={(e) => setEditName(e.target.value)} required />
+              </div>
 
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="edit-type">类型</Label>
-              <Select
-                id="edit-type"
-                value={editForm.type}
-                onChange={(e) => setEF("type", e.target.value as "EXAM" | "PRACTICE")}
-              >
-                <option value="PRACTICE">练习</option>
-                <option value="EXAM">考试</option>
-              </Select>
-            </div>
-
-            {/* 截止时间 — 拆分日期+时间 */}
-            <div className="flex flex-col gap-2">
-              <Label>截止时间（可选）</Label>
-              <div className="flex items-center gap-2">
-                <div className="flex flex-1 flex-col gap-1">
-                  <span className="text-xs text-on-surface-variant">日期</span>
-                  <Input
-                    type="date"
-                    value={editForm.deadlineDate}
-                    onChange={(e) => setEF("deadlineDate", e.target.value)}
-                  />
-                </div>
-                <div className="flex w-[110px] flex-col gap-1">
-                  <span className="text-xs text-on-surface-variant">时间</span>
-                  <Input
-                    type="time"
-                    value={editForm.deadlineTime}
-                    disabled={!editForm.deadlineDate}
-                    onChange={(e) => setEF("deadlineTime", e.target.value)}
-                  />
-                </div>
-                {editForm.deadlineDate && (
-                  <button
-                    type="button"
-                    onClick={() => { setEF("deadlineDate", ""); setEF("deadlineTime", ""); }}
-                    className="mt-5 rounded-lg p-2 text-on-surface-variant transition hover:bg-surface-container-low"
-                    title="清除截止时间"
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label>类型</Label>
+                  <Select
+                    value={editType}
+                    onChange={(e) => setEditType(e.target.value as "EXAM" | "PRACTICE")}
                   >
-                    <X className="size-4" />
-                  </button>
-                )}
+                    <option value="PRACTICE">练习</option>
+                    <option value="EXAM">考试</option>
+                  </Select>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>所属科目</Label>
+                  <SubjectCombobox
+                    subjects={subjects}
+                    valueName={editSubjectName}
+                    selectedId={editSubjectId}
+                    onChange={(next) => {
+                      setEditSubjectId(next.subjectId);
+                      setEditSubjectName(next.subjectName);
+                    }}
+                  />
+                </div>
               </div>
-              {editForm.deadlineDate && (
-                <p className="text-xs text-primary">
-                  {new Date(`${editForm.deadlineDate}T${editForm.deadlineTime || "23:59"}`).toLocaleString("zh-CN", {
-                    year: "numeric", month: "long", day: "numeric",
-                    hour: "2-digit", minute: "2-digit",
+
+              <div className="flex flex-col gap-1.5">
+                <Label>参与班级</Label>
+                <div className="flex flex-wrap gap-2">
+                  {allClasses.map((c) => {
+                    const checked = editClassIds.includes(c.id);
+                    const locked = checked && exam.lockedClassIds.includes(c.id);
+                    return (
+                      <label
+                        key={c.id}
+                        title={locked ? "该班级已有学生作答记录，禁止移除" : undefined}
+                        className={cn(
+                          "inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs",
+                          locked
+                            ? "cursor-not-allowed border-outline-variant/60 bg-surface-container text-on-surface-variant"
+                            : "cursor-pointer border-outline-variant",
+                        )}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={locked}
+                          onChange={(e) => {
+                            if (e.target.checked) setEditClassIds((prev) => [...prev, c.id]);
+                            else setEditClassIds((prev) => prev.filter((id) => id !== c.id));
+                          }}
+                        />
+                        <span>{c.name}</span>
+                        {locked && (
+                          <span className="inline-flex items-center gap-0.5 text-[11px]">
+                            <Lock className="size-3" />
+                            已有作答锁定
+                          </span>
+                        )}
+                      </label>
+                    );
                   })}
-                </p>
-              )}
-            </div>
-
-            {editForm.type === "EXAM" && (
-              <div className="flex flex-col gap-2">
-                <Label htmlFor="edit-timelimit">答题时长限制（分钟，可选）</Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="edit-timelimit"
-                    type="number"
-                    min="1"
-                    step="1"
-                    value={editForm.timeLimitMin}
-                    onChange={(e) => setEF("timeLimitMin", e.target.value)}
-                    placeholder="不限"
-                    className="max-w-[120px]"
-                  />
-                  <span className="text-sm text-on-surface-variant">分钟</span>
                 </div>
               </div>
-            )}
 
-            <div className="flex flex-col gap-3">
-              <label className="flex cursor-pointer items-center gap-3 text-sm">
-                <Checkbox
-                  checked={editForm.allowRepeat}
-                  onChange={(e) => setEF("allowRepeat", e.target.checked)}
-                />
-                允许重复练习
-              </label>
-              {editForm.allowRepeat && (
-                <div className="ml-7">
-                  <Label htmlFor="edit-repeat">重做次数上限（空=不限）</Label>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label>截止日期（可选）</Label>
+                  <div className="flex gap-1.5">
+                    <Input
+                      type="date"
+                      value={editDeadlineDate}
+                      onChange={(e) => setEditDeadlineDate(e.target.value)}
+                    />
+                    {editDeadlineDate && (
+                      <Input
+                        type="time"
+                        value={editDeadlineTime}
+                        onChange={(e) => setEditDeadlineTime(e.target.value)}
+                        className="w-28"
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label>答题时长（分钟，留空=不限）</Label>
                   <Input
-                    id="edit-repeat"
                     type="number"
-                    min="1"
-                    value={editForm.repeatLimit}
-                    onChange={(e) => setEF("repeatLimit", e.target.value)}
-                    placeholder="不限"
-                    className="mt-2 max-w-[120px]"
+                    min={1}
+                    value={editTimeLimitMin}
+                    onChange={(e) => setEditTimeLimitMin(e.target.value)}
                   />
                 </div>
-              )}
-            </div>
+              </div>
 
-            <div className="flex flex-col gap-3">
-              <label className="flex cursor-pointer items-center gap-3 text-sm">
-                <Checkbox
-                  checked={editForm.shuffleQuestions}
-                  onChange={(e) => setEF("shuffleQuestions", e.target.checked)}
-                />
-                随机题目顺序
-              </label>
-              <label className="flex cursor-pointer items-center gap-3 text-sm">
-                <Checkbox
-                  checked={editForm.shuffleOptions}
-                  onChange={(e) => setEF("shuffleOptions", e.target.checked)}
-                />
-                随机选项顺序（选择题）
-              </label>
+              <div className="flex flex-wrap gap-4 text-sm">
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={editAllowRepeat}
+                    onChange={(e) => setEditAllowRepeat(e.target.checked)}
+                  />
+                  允许重复作答
+                </label>
+                {editAllowRepeat && (
+                  <Input
+                    type="number"
+                    min={1}
+                    value={editRepeatLimit}
+                    onChange={(e) => setEditRepeatLimit(e.target.value)}
+                    placeholder="次数上限（空=不限）"
+                    className="h-8 w-36 text-xs"
+                  />
+                )}
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={editShuffleQ}
+                    onChange={(e) => setEditShuffleQ(e.target.checked)}
+                  />
+                  随机题序
+                </label>
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={editShuffleO}
+                    onChange={(e) => setEditShuffleO(e.target.checked)}
+                  />
+                  随机选项
+                </label>
+              </div>
             </div>
 
             <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">取消</Button>
-              </DialogClose>
-              <Button type="submit" disabled={busy || !editForm.name.trim()}>
-                {busy ? "保存中…" : "保存"}
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "保存中…" : "保存修改"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* 删除考试确认 */}
+      {/* 复制考试弹窗 */}
+      <Dialog open={copyOpen} onOpenChange={setCopyOpen}>
+        <DialogContent>
+          <form onSubmit={submitCopy} className="flex flex-col gap-4">
+            <DialogHeader>
+              <DialogTitle>复制发布新考试</DialogTitle>
+              <DialogDescription>克隆当前题目快照生成独立考试。</DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label>新考试名称</Label>
+                <Input value={copyName} onChange={(e) => setCopyName(e.target.value)} required />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>参与班级</Label>
+                <div className="flex flex-wrap gap-2">
+                  {allClasses.map((c) => (
+                    <label
+                      key={c.id}
+                      className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-outline-variant px-3 py-1.5 text-xs"
+                    >
+                      <Checkbox
+                        checked={copyClassIds.includes(c.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) setCopyClassIds((prev) => [...prev, c.id]);
+                          else setCopyClassIds((prev) => prev.filter((id) => id !== c.id));
+                        }}
+                      />
+                      {c.name}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>截止时间（可选）</Label>
+                <Input
+                  type="datetime-local"
+                  value={copyDeadline}
+                  onChange={(e) => setCopyDeadline(e.target.value)}
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCopyOpen(false)}>
+                取消
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "创建中…" : "确认复制"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <AlertDialog open={deleteExamOpen} onOpenChange={setDeleteExamOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除考试？</AlertDialogTitle>
+            <AlertDialogTitle>
+              确认{hasAttempts ? "下架" : "删除"}「{exam.name}」？
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {exam.attemptCount > 0 ? (
-                <>
-                  该考试已有 {exam.attemptCount} 条作答记录，将执行
-                  <span className="font-medium text-on-surface">软删除（下架）</span>，不影响历史成绩。
-                </>
-              ) : (
-                <>将删除「{exam.name}」及其 {questions.length} 道题目快照。此操作不可撤销。</>
-              )}
+              {hasAttempts
+                ? "已有作答记录，下架后学生无法访问，历史成绩保留，可随时恢复上架。"
+                : "尚无作答记录，将彻底删除该考试。"}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
             <AlertDialogAction
-              onClick={(e) => { e.preventDefault(); deleteExam(); }}
               disabled={busy}
+              onClick={(e) => {
+                e.preventDefault();
+                deleteExam();
+              }}
             >
-              {busy ? "处理中…" : "确认删除"}
+              {busy ? "处理中…" : "确认"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* 删除题目确认 */}
       <AlertDialog open={!!deleteQTarget} onOpenChange={(o) => !o && setDeleteQTarget(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>从试卷移除该题？</AlertDialogTitle>
-            <AlertDialogDescription>
-              将从试卷快照中移除第 {deleteQTarget?.order} 题，不影响原题库。此操作不可撤销。
-            </AlertDialogDescription>
+            <AlertDialogTitle>确认从本试卷快照移除第 {deleteQTarget?.order} 题？</AlertDialogTitle>
+            <AlertDialogDescription>仅影响当前未开考的试卷快照，不影响原题库。</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>取消</AlertDialogCancel>
             <AlertDialogAction
+              disabled={busy}
               onClick={(e) => {
                 e.preventDefault();
                 if (deleteQTarget) deleteQuestion(deleteQTarget);
               }}
-              disabled={busy}
             >
               {busy ? "移除中…" : "确认移除"}
             </AlertDialogAction>

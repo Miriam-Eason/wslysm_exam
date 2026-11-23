@@ -28,6 +28,7 @@ function homeForRole(role: Role): string {
 export default auth((req) => {
   const { pathname } = req.nextUrl;
   const role = req.auth?.user?.role as Role | undefined;
+  const isAdmin = Boolean(req.auth?.user?.isAdmin);
 
   // 旧超管登录地址不再提供页面，统一收口到独立入口，且丢弃其回跳参数。
   if (pathname === "/admin/login") {
@@ -58,8 +59,14 @@ export default auth((req) => {
     return NextResponse.redirect(url);
   }
 
+  // 双身份账号（isAdmin=true）允许在 /teacher 与 /admin 间自由切换；与 /student 彻底隔离
+  const allowedDualAdmin =
+    isAdmin &&
+    (role === "teacher" || role === "admin") &&
+    (area.role === "teacher" || area.role === "admin");
+
   // 已登录但角色不符 → 跨角色拦截，送回各自首页
-  if (role !== area.role) {
+  if (role !== area.role && !allowedDualAdmin) {
     return NextResponse.redirect(new URL(homeForRole(role), req.nextUrl));
   }
 

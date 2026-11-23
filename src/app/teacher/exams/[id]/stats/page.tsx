@@ -8,14 +8,18 @@ export const metadata = { title: "成绩统计 · 无锡旅游商贸助考宝" }
 
 export default async function ExamStatsPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ classId?: string }>;
 }) {
   const session = await requireRole("teacher");
   const teacherId = Number(session.user.id);
   const { id } = await params;
+  const { classId: classIdRaw } = await searchParams;
   const examId = Number(id);
   if (!Number.isFinite(examId)) notFound();
+  const parsedClassId = classIdRaw && /^\d+$/.test(classIdRaw) ? Number(classIdRaw) : undefined;
 
   const exam = await prisma.exam.findFirst({
     where: { id: examId, createdBy: teacherId },
@@ -23,7 +27,7 @@ export default async function ExamStatsPage({
   });
   if (!exam) notFound();
 
-  const stats = await getExamStats(examId);
+  const stats = await getExamStats(examId, parsedClassId);
 
   return (
     <div className="flex flex-col gap-7">

@@ -1,34 +1,76 @@
-// 考试列表 / 组卷（PRD §11）
+// 考试列表（轻量摘要）与双轨新建发布（选已有试卷 / 跨库组卷 + 可选沉淀标准试卷）
 import type { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { createExamSchema } from "@/lib/validations/exam";
+import { dedupeCandidatesAcrossBanks } from "@/lib/exam-compose";
+import { loadReadableBanksQuestions } from "@/lib/compose-server";
+import {
+  canReadPaper,
+  getTeacherContext,
+  resolveOrCreateSubject,
+  subjectColorForName,
+} from "@/lib/teacher-access";
 
 export async function GET(req: NextRequest) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
-  const archived = req.nextUrl.searchParams.get("archived") === "1";
+  const sp = req.nextUrl.searchParams;
+  const includeArchived = sp.get("includeArchived") === "1";
+  const archivedOnly = sp.get("archived") === "1";
 
-  const exams = await prisma.exam.findMany({
-    where: {
-      createdBy: g.userId,
-      deletedAt: archived ? { not: null } : null,
-    },
-    orderBy: { createdAt: "desc" },
-    include: {
-      _count: { select: { examQuestions: true, attempts: true } },
-      classes: { include: { class: { select: { id: true, name: true } } } },
-    },
-  });
+  const deletedAtFilter = includeArchived
+    ? undefined
+    : archivedOnly
+      ? { not: null }
+      : null;
 
-  return ok(
-    exams.map((e) => ({
+  const [exams, teachingClasses, subjects] = await Promise.all([
+    prisma.exam.findMany({
+      where: {
+        createdBy: g.userId,
+        ...(deletedAtFilter !== undefined ? { deletedAt: deletedAtFilter } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      include: {
+        subjectRef: { select: { id: true, name: true, color: true } },
+        paper: { select: { id: true, name: true } },
+        _count: { select: { examQuestions: true, attempts: true } },
+        classes: { include: { class: { select: { id: true, name: true } } } },
+      },
+    }),
+    prisma.classTeacher.findMany({
+      where: { teacherId: g.userId },
+      select: { class: { select: { id: true, name: true } } },
+      orderBy: { class: { name: "asc" } },
+    }),
+    prisma.teacher
+      .findUnique({ where: { id: g.userId }, select: { departmentId: true } })
+      .then((t) =>
+        t?.departmentId
+          ? prisma.subject.findMany({
+              where: { departmentId: t.departmentId },
+              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+              select: { id: true, name: true, color: true },
+            })
+          : [],
+      ),
+  ]);
+
+  const items = exams.map((e) => {
+    const subjectName = e.subjectRef?.name ?? null;
+    return {
       id: e.id,
       name: e.name,
       type: e.type,
+      subjectId: e.subjectId,
+      subject: subjectName,
+      subjectColor: e.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+      paperId: e.paperId,
+      paperName: e.paper?.name ?? null,
       allowRepeat: e.allowRepeat,
       repeatLimit: e.repeatLimit,
       deadline: e.deadline,
@@ -40,62 +82,245 @@ export async function GET(req: NextRequest) {
       classes: e.classes.map((ec) => ({ id: ec.class.id, name: ec.class.name })),
       createdAt: e.createdAt,
       deletedAt: e.deletedAt,
-    })),
-  );
+    };
+  });
+
+  if (sp.get("withMeta") === "1") {
+    return ok({
+      exams: items,
+      classes: teachingClasses.map((tc) => tc.class),
+      subjects: subjects.map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color ?? subjectColorForName(s.name),
+      })),
+    });
+  }
+
+  return ok(items);
 }
 
 export async function POST(req: NextRequest) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
+
   const body = await req.json().catch(() => null);
   const parsed = createExamSchema.safeParse(body);
   if (!parsed.success) return fail("VALIDATION", "参数校验失败", parsed.error.flatten());
 
   const {
-    name, type, bankId, allowRepeat, repeatLimit, deadline,
-    timeLimitSec, shuffleQuestions, shuffleOptions, classIds, defaultScore,
-    selection, blueprint,
+    name,
+    type,
+    sourceType,
+    paperId,
+    bankId,
+    bankIds: rawBankIds,
+    subjectId,
+    subjectName,
+    allowRepeat,
+    repeatLimit,
+    deadline,
+    timeLimitSec,
+    shuffleQuestions,
+    shuffleOptions,
+    classIds,
+    defaultScore,
+    selection,
+    blueprint,
+    saveAsPaper,
   } = parsed.data;
 
-  // 验证题库属于该教师
-  const bank = await prisma.questionBank.findFirst({
-    where: { id: bankId, createdBy: g.userId },
-    include: { questions: { orderBy: { id: "asc" } } },
-  });
-  if (!bank) return fail("NOT_FOUND", "题库不存在或无权访问");
-  if (bank.questions.length === 0) return fail("VALIDATION", "该题库没有题目，无法组卷");
-
-  // 组卷范围：selection 存在=灵活组卷（按选题快照），否则=整库快照
-  // { question, score } 元组，数组顺序即卷面题序
-  const bankById = new Map(bank.questions.map((q) => [q.id, q]));
-  let snapshotSource: { q: (typeof bank.questions)[number]; score: number }[];
-  if (selection) {
-    const missing = selection.filter((s) => !bankById.has(s.questionId));
-    if (missing.length > 0) {
-      return fail("VALIDATION", "选题包含不属于该题库的题目", {
-        missingIds: missing.map((s) => s.questionId),
-      });
-    }
-    snapshotSource = selection.map((s) => ({ q: bankById.get(s.questionId)!, score: s.score }));
-  } else {
-    snapshotSource = bank.questions.map((q) => ({ q, score: defaultScore }));
-  }
-
   // 验证班级均在教师授课列表内
+  const uniqueClassIds = [...new Set(classIds)];
   const teachingClasses = await prisma.classTeacher.findMany({
-    where: { teacherId: g.userId, classId: { in: classIds } },
+    where: { teacherId: g.userId, classId: { in: uniqueClassIds } },
   });
-  if (teachingClasses.length !== classIds.length) {
+  if (teachingClasses.length !== uniqueClassIds.length) {
     return fail("FORBIDDEN", "包含无权限的班级");
   }
 
-  // $transaction：建考试 + ExamQuestion 快照 + ExamClass
+  let resolvedSubjectId: number | null = null;
+  if (subjectId !== undefined || subjectName !== undefined) {
+    try {
+      const res = await resolveOrCreateSubject(
+        teacher.departmentId,
+        teacher.id,
+        subjectId,
+        subjectName,
+      );
+      resolvedSubjectId = res.subjectId;
+    } catch (e) {
+      if (e instanceof Error && e.message === "SUBJECT_NOT_FOUND") {
+        return fail("NOT_FOUND", "所选科目不存在");
+      }
+      if (e instanceof Error && e.message === "SUBJECT_WRONG_DEPARTMENT") {
+        return fail("FORBIDDEN", "不能使用其他系部的科目");
+      }
+      throw e;
+    }
+  }
+
+  const mode = sourceType ?? (paperId ? "PAPER" : "BANKS");
+
+  type SnapshotRow = {
+    sourceId: number | null;
+    sourceBankId: number | null;
+    sourceBankName: string | null;
+    score: number;
+    type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "FILL_BLANK";
+    stem: string;
+    options: Prisma.InputJsonValue | typeof Prisma.DbNull;
+    answer: Prisma.InputJsonValue;
+    analysis: string | null;
+  };
+
+  let snapshotRows: SnapshotRow[] = [];
+  let effectivePaperId: number | null = null;
+  let effectiveBlueprint: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
+
+  if (mode === "PAPER") {
+    const paper = await prisma.paper.findUnique({
+      where: { id: paperId! },
+      include: { questions: { orderBy: { order: "asc" } } },
+    });
+    if (!paper || paper.deletedAt) return fail("NOT_FOUND", "标准试卷不存在");
+    if (!canReadPaper(teacher, paper)) return fail("FORBIDDEN", "无权使用该试卷");
+    if (paper.questions.length === 0) return fail("VALIDATION", "该试卷没有题目，无法发布");
+
+    effectivePaperId = paper.id;
+    if (resolvedSubjectId === null) resolvedSubjectId = paper.subjectId;
+    effectiveBlueprint =
+      paper.blueprint !== null ? (paper.blueprint as Prisma.InputJsonValue) : Prisma.DbNull;
+
+    snapshotRows = paper.questions.map((q) => ({
+      sourceId: q.sourceId,
+      sourceBankId: q.sourceBankId,
+      sourceBankName: q.sourceBankName,
+      score: q.score,
+      type: q.type,
+      stem: q.stem,
+      options: q.options !== null ? (q.options as Prisma.InputJsonValue) : Prisma.DbNull,
+      answer: q.answer as Prisma.InputJsonValue,
+      analysis: q.analysis,
+    }));
+  } else {
+    const bankIds = [...new Set(rawBankIds ?? (bankId ? [bankId] : []))];
+    const loaded = await loadReadableBanksQuestions(teacher, bankIds);
+    if (!loaded.ok) return fail(loaded.code, loaded.message);
+    if (loaded.questions.length === 0) {
+      return fail("VALIDATION", "所选题库没有题目，无法组卷");
+    }
+
+    const qById = new Map(loaded.questions.map((q) => [q.id, q]));
+    if (selection) {
+      const missing = selection.filter((s) => !qById.has(s.questionId));
+      if (missing.length > 0) {
+        return fail("VALIDATION", "选题包含不属于所选题库的题目", {
+          missingIds: missing.map((s) => s.questionId),
+        });
+      }
+      snapshotRows = selection.map((s) => {
+        const q = qById.get(s.questionId)!;
+        return {
+          sourceId: q.id,
+          sourceBankId: q.bankId,
+          sourceBankName: q.bankName.slice(0, 191),
+          score: s.score,
+          type: q.type,
+          stem: q.stem,
+          options: q.options !== null ? (q.options as Prisma.InputJsonValue) : Prisma.DbNull,
+          answer: q.answer as Prisma.InputJsonValue,
+          analysis: q.analysis ?? null,
+        };
+      });
+    } else {
+      const deduped = dedupeCandidatesAcrossBanks(loaded.questions, bankIds);
+      snapshotRows = deduped.map((q) => {
+        const full = qById.get(q.id)!;
+        return {
+          sourceId: full.id,
+          sourceBankId: full.bankId,
+          sourceBankName: full.bankName.slice(0, 191),
+          score: defaultScore,
+          type: full.type,
+          stem: full.stem,
+          options: full.options !== null ? (full.options as Prisma.InputJsonValue) : Prisma.DbNull,
+          answer: full.answer as Prisma.InputJsonValue,
+          analysis: full.analysis ?? null,
+        };
+      });
+    }
+
+    if (resolvedSubjectId === null) {
+      const counts = new Map<number, number>();
+      for (const b of loaded.banks) {
+        if (b.subjectId !== null) {
+          counts.set(b.subjectId, (counts.get(b.subjectId) ?? 0) + 1);
+        }
+      }
+      let bestId: number | null = null;
+      let bestCount = -1;
+      for (const [sid, cnt] of counts.entries()) {
+        if (cnt > bestCount) {
+          bestCount = cnt;
+          bestId = sid;
+        }
+      }
+      resolvedSubjectId = bestId;
+    }
+
+    if (blueprint) {
+      effectiveBlueprint = {
+        mode: blueprint.mode,
+        bankIds: blueprint.bankIds ?? bankIds,
+        rules: blueprint.rules,
+      } as Prisma.InputJsonValue;
+    } else {
+      effectiveBlueprint = { mode: "WHOLE", bankIds, rules: [] } as Prisma.InputJsonValue;
+    }
+  }
+
   const exam = await prisma.$transaction(async (tx) => {
+    let createdPaperId = effectivePaperId;
+
+    if (mode === "BANKS" && saveAsPaper?.enabled) {
+      const paper = await tx.paper.create({
+        data: {
+          name: (saveAsPaper.paperName?.trim() || `${name} · 标准试卷`).slice(0, 100),
+          departmentId: teacher.departmentId,
+          subjectId: resolvedSubjectId,
+          createdBy: teacher.id,
+          visibility: saveAsPaper.visibility ?? "DEPARTMENT",
+          blueprint: effectiveBlueprint,
+        },
+      });
+      await tx.paperQuestion.createMany({
+        data: snapshotRows.map((row, idx) => ({
+          paperId: paper.id,
+          sourceId: row.sourceId,
+          sourceBankId: row.sourceBankId,
+          sourceBankName: row.sourceBankName,
+          order: idx + 1,
+          score: row.score,
+          type: row.type,
+          stem: row.stem,
+          options: row.options,
+          answer: row.answer,
+          analysis: row.analysis,
+        })),
+      });
+      createdPaperId = paper.id;
+    }
+
     const created = await tx.exam.create({
       data: {
         name,
         type,
+        subjectId: resolvedSubjectId,
+        paperId: createdPaperId,
         allowRepeat,
         repeatLimit: allowRepeat ? (repeatLimit ?? null) : null,
         deadline: deadline ? new Date(deadline) : null,
@@ -103,30 +328,32 @@ export async function POST(req: NextRequest) {
         shuffleQuestions,
         shuffleOptions,
         createdBy: g.userId,
-        blueprint: blueprint ? (blueprint as Prisma.InputJsonValue) : Prisma.DbNull,
+        blueprint: effectiveBlueprint,
       },
     });
 
     await tx.examQuestion.createMany({
-      data: snapshotSource.map(({ q, score }, i) => ({
+      data: snapshotRows.map((row, i) => ({
         examId: created.id,
-        sourceId: q.id,
+        sourceId: row.sourceId,
+        sourceBankId: row.sourceBankId,
+        sourceBankName: row.sourceBankName,
         order: i + 1,
-        score,
-        type: q.type,
-        stem: q.stem,
-        options: q.options !== null ? (q.options as Prisma.InputJsonValue) : Prisma.DbNull,
-        answer: q.answer as Prisma.InputJsonValue,
-        analysis: q.analysis ?? null,
+        score: row.score,
+        type: row.type,
+        stem: row.stem,
+        options: row.options,
+        answer: row.answer,
+        analysis: row.analysis,
       })),
     });
 
     await tx.examClass.createMany({
-      data: classIds.map((classId) => ({ examId: created.id, classId })),
+      data: uniqueClassIds.map((classId) => ({ examId: created.id, classId })),
     });
 
     return created;
   });
 
-  return ok({ id: exam.id, name: exam.name }, { status: 201 });
+  return ok({ id: exam.id, name: exam.name, paperId: exam.paperId }, { status: 201 });
 }

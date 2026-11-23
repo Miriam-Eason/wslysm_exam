@@ -22,9 +22,14 @@ function mergeBuckets(rows: { value: string | null; count: number }[]): Bucket[]
     });
 }
 
+import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
+
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
 
   const { id } = await params;
   const bankId = Number(id);
@@ -32,7 +37,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
   const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
   if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权查看该题库");
+  if (!canReadBank(teacher, bank)) return fail("FORBIDDEN", "无权查看该题库");
 
   const [byUnit, byKp, byType, byDiff, total] = await Promise.all([
     prisma.question.groupBy({ by: ["unit"], where: { bankId }, _count: { _all: true } }),

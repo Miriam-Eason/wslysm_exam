@@ -21,6 +21,7 @@ export const authConfig = {
       if (user) {
         token.id = user.id as string;
         if (user.role) token.role = user.role; // authorize 必返回 role
+        token.isAdmin = Boolean(user.isAdmin);
         token.name = user.name;
       }
       return token;
@@ -30,6 +31,7 @@ export const authConfig = {
       if (session.user) {
         session.user.id = token.id;
         session.user.role = token.role;
+        session.user.isAdmin = Boolean(token.isAdmin);
         session.user.name = token.name ?? session.user.name;
       }
       return session;

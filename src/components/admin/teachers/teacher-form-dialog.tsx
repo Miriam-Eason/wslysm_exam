@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select } from "@/components/ui/select";
 import {
   Dialog,
   DialogTrigger,
@@ -19,15 +20,35 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 
-type Teacher = { id: number; username: string; name: string; isAdmin: boolean };
+type DepartmentOption = { id: number; name: string };
+type Teacher = {
+  id: number;
+  username: string;
+  name: string;
+  isAdmin: boolean;
+  departmentId: number | null;
+};
 
-export function TeacherFormDialog({ teacher }: { teacher?: Teacher }) {
+export function TeacherFormDialog({
+  teacher,
+  departments,
+}: {
+  teacher?: Teacher;
+  departments: DepartmentOption[];
+}) {
   const router = useRouter();
   const isEdit = !!teacher;
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState(teacher?.username ?? "");
   const [name, setName] = useState(teacher?.name ?? "");
   const [password, setPassword] = useState("");
+  const [departmentId, setDepartmentId] = useState<string>(
+    teacher?.departmentId != null
+      ? String(teacher.departmentId)
+      : departments[0]?.id != null && !teacher
+        ? String(departments[0].id)
+        : "",
+  );
   const [isAdmin, setIsAdmin] = useState(teacher?.isAdmin ?? false);
   const [busy, setBusy] = useState(false);
 
@@ -35,6 +56,13 @@ export function TeacherFormDialog({ teacher }: { teacher?: Teacher }) {
     setUsername(teacher?.username ?? "");
     setName(teacher?.name ?? "");
     setPassword("");
+    setDepartmentId(
+      teacher?.departmentId != null
+        ? String(teacher.departmentId)
+        : departments[0]?.id != null && !teacher
+          ? String(departments[0].id)
+          : "",
+    );
     setIsAdmin(teacher?.isAdmin ?? false);
   }
 
@@ -44,9 +72,10 @@ export function TeacherFormDialog({ teacher }: { teacher?: Teacher }) {
     try {
       const url = isEdit ? `/api/admin/teachers/${teacher!.id}` : "/api/admin/teachers";
       const method = isEdit ? "PATCH" : "POST";
+      const deptVal = departmentId ? Number(departmentId) : null;
       const body = isEdit
-        ? { name, isAdmin, ...(password ? { password } : {}) }
-        : { username, name, isAdmin, password };
+        ? { name, isAdmin, departmentId: deptVal, ...(password ? { password } : {}) }
+        : { username, name, isAdmin, departmentId: deptVal, password };
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -108,6 +137,21 @@ export function TeacherFormDialog({ teacher }: { teacher?: Teacher }) {
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="name">姓名</Label>
               <Input id="name" value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="departmentId">所属系部</Label>
+              <Select
+                id="departmentId"
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+              >
+                <option value="">暂未分配系部</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </Select>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="password">{isEdit ? "重置密码（可选）" : "密码"}</Label>

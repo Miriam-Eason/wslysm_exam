@@ -34,6 +34,8 @@ export type StudentRow = {
 
 export type ExamStats = {
   maxScore: number;
+  classes: { id: number; name: string }[];
+  selectedClassId: number | null;
   totalStudents: number;
   submittedCount: number;
   avgScore: number;
@@ -69,36 +71,57 @@ async function getClassNamesByStudent(examId: number, studentIds: number[]) {
   return map;
 }
 
-export async function getExamStats(examId: number): Promise<ExamStats> {
-  const examQuestions = await prisma.examQuestion.findMany({
-    where: { examId },
-    orderBy: { order: "asc" },
-    select: { id: true, order: true, type: true, stem: true, options: true, answer: true, score: true },
-  });
-  const maxScore = examQuestions.reduce((s, q) => s + q.score, 0);
-
-  const [enrolled, submittedAttempts] = await Promise.all([
-    prisma.enrollment.findMany({
-      where: { class: { examClasses: { some: { examId } } } },
-      select: {
-        studentId: true,
-        student: { select: { name: true, studentNo: true } },
-      },
-      distinct: ["studentId"],
+export async function getExamStats(examId: number, classId?: number | null): Promise<ExamStats> {
+  const [examQuestions, examClasses] = await Promise.all([
+    prisma.examQuestion.findMany({
+      where: { examId },
+      orderBy: { order: "asc" },
+      select: { id: true, order: true, type: true, stem: true, options: true, answer: true, score: true },
     }),
-    prisma.attempt.findMany({
-      where: { examId, status: "SUBMITTED" },
-      orderBy: { attemptNo: "asc" },
-      select: {
-        id: true,
-        studentId: true,
-        attemptNo: true,
-        score: true,
-        submittedAt: true,
-        student: { select: { name: true, studentNo: true } },
-      },
+    prisma.examClass.findMany({
+      where: { examId },
+      select: { class: { select: { id: true, name: true } } },
+      orderBy: { class: { name: "asc" } },
     }),
   ]);
+  const maxScore = examQuestions.reduce((s, q) => s + q.score, 0);
+  const classes = examClasses.map((ec) => ec.class);
+  const activeClassId =
+    classId != null && classes.some((c) => c.id === classId) ? classId : null;
+
+  const enrolled = await prisma.enrollment.findMany({
+    where: {
+      ...(activeClassId !== null
+        ? { classId: activeClassId }
+        : { class: { examClasses: { some: { examId } } } }),
+      student: { deletedAt: null },
+    },
+    select: {
+      studentId: true,
+      student: { select: { name: true, studentNo: true } },
+    },
+    distinct: ["studentId"],
+  });
+  const enrolledStudentIds = enrolled.map((e) => e.studentId);
+
+  const submittedAttempts = enrolledStudentIds.length
+    ? await prisma.attempt.findMany({
+        where: {
+          examId,
+          status: "SUBMITTED",
+          ...(activeClassId !== null ? { studentId: { in: enrolledStudentIds } } : {}),
+        },
+        orderBy: { attemptNo: "asc" },
+        select: {
+          id: true,
+          studentId: true,
+          attemptNo: true,
+          score: true,
+          submittedAt: true,
+          student: { select: { name: true, studentNo: true } },
+        },
+      })
+    : [];
   const totalStudents = enrolled.length;
 
   // 按学生分组取最近一次（attemptNo 最大），并统计每人作答次数
@@ -207,6 +230,8 @@ export async function getExamStats(examId: number): Promise<ExamStats> {
 
   return {
     maxScore,
+    classes,
+    selectedClassId: activeClassId,
     totalStudents,
     submittedCount: latestAttempts.length,
     avgScore,

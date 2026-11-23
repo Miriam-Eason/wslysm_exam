@@ -6,10 +6,11 @@
 
 | 任务 | 入口与职责 |
 | --- | --- |
-| 数据库与鉴权 | [prisma.ts](prisma.ts) 为 App 单例；[auth-guard.ts](auth-guard.ts) 提供页面/API 角色鉴权；[class-access.ts](class-access.ts) 判断班级权限 |
-| 输入与题目写入 | [validations](validations) 校验输入；[question-data.ts](question-data.ts) 构造题目写入数据；[question-hash.ts](question-hash.ts) 计算去重哈希 |
-| 判分与成绩 | [grading.ts](grading.ts) 的 `gradeQuestion`；[stats.ts](stats.ts) 提供考试统计与学生作答明细 |
-| 组卷 | [exam-compose.ts](exam-compose.ts) 校验规则并抽题；API 负责鉴权、快照与持久化 |
+| 数据库与鉴权 | [prisma.ts](prisma.ts) 为 App 单例；[auth-guard.ts](auth-guard.ts) 提供页面/API 双身份与实时查库鉴权；[class-access.ts](class-access.ts) 与 [teacher-access.ts](teacher-access.ts) 判断班级、题库、试卷及系部/科目权限 |
+| 学生端聚合 | [student-practice.ts](student-practice.ts) 聚合学生可见考试（含已截止已交卷状态）与开放自主刷题题库（`Enrollment -> Class -> ClassTeacher -> own ∪ saved`） |
+| 输入与题目写入 | [validations](validations) 校验输入（含系部、科目、试卷、题库/考试更新与批转系）；[question-data.ts](question-data.ts) 构造题目写入数据；[question-hash.ts](question-hash.ts) 计算去重哈希 |
+| 判分、统计与导出 | [grading.ts](grading.ts) 的 `gradeQuestion`；[stats.ts](stats.ts) 提供考试统计（支持按班级筛选）与学生作答明细；[export-stats.ts](export-stats.ts) 生成 `.xlsx` 成绩单 |
+| 跨库与试卷组卷 | [exam-compose.ts](exam-compose.ts)（客户端安全纯函数：`WHOLE`/`QUICK`/`DETAILED`、跨库去重与轮转抽题、`pickReplacementQuestion`）；[compose-server.ts](compose-server.ts)（服务端专用：多题库加载鉴权与去重维度聚合） |
 | Excel 导入与模板 | [import](import) 解析、预检；[templates](templates) 生成模板；题目导入复用校验与题目写入能力 |
 | 展示与响应 | [question.ts](question.ts) 提供题型与标签；[api.ts](api.ts) 提供统一业务 JSON 响应与分页 |
 

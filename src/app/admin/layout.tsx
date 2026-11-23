@@ -6,10 +6,12 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const session = await requireRole("admin");
 
   return (
-    <div className="flex min-h-screen bg-surface">
+    <div className="flex min-h-screen flex-col bg-surface min-[861px]:flex-row">
       <AdminSidebar userName={session.user.name ?? "超管"} />
       <main className="min-w-0 flex-1">
-        <div className="mx-auto max-w-[1200px] px-8 py-7">{children}</div>
+        <div className="mx-auto max-w-[1280px] px-4 py-5 min-[861px]:px-8 min-[861px]:py-7">
+          {children}
+        </div>
       </main>
     </div>
   );

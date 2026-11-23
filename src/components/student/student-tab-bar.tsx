@@ -31,7 +31,10 @@ export function StudentTabBar() {
     >
       <div className="flex items-center gap-1">
         {TABS.map((tab) => {
-          const active = pathname === tab.href;
+          const active =
+            tab.href === "/student"
+              ? pathname === "/student" || pathname.startsWith("/student/subjects")
+              : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
           return (
             <Link
               key={tab.href}

@@ -6,7 +6,7 @@ import { requireApiRole } from "@/lib/auth-guard";
 import { getExamStats } from "@/lib/stats";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const g = await requireApiRole("teacher");
@@ -21,6 +21,8 @@ export async function GET(
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
-  const stats = await getExamStats(examId);
+  const classParam = req.nextUrl.searchParams.get("classId");
+  const classId = classParam ? Number(classParam) : null;
+  const stats = await getExamStats(examId, classId && Number.isInteger(classId) ? classId : null);
   return ok(stats);
 }

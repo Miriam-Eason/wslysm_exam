@@ -18,12 +18,15 @@ export async function DELETE(
     return fail("VALIDATION", "无效的 ID");
   }
 
-  // 确认考试属于该教师
+  // 确认考试属于该教师且无人作答（已有作答时题目快照不可变）
   const exam = await prisma.exam.findFirst({
     where: { id: examId, createdBy: g.userId, deletedAt: null },
-    select: { id: true },
+    include: { _count: { select: { attempts: true } } },
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
+  if (exam._count.attempts > 0) {
+    return fail("CONFLICT", "已有学生作答，题目快照已锁定不可移除");
+  }
 
   // 确认题目属于该考试
   const eq = await prisma.examQuestion.findFirst({

@@ -1,36 +1,120 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { BankList } from "@/components/teacher/banks/bank-list";
+import { getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
+import { BankList, type BankSummary } from "@/components/teacher/banks/bank-list";
 
 export const metadata = { title: "题库管理 · 无锡旅游商贸助考宝" };
 
 export default async function BanksPage() {
   const session = await requireRole("teacher");
-  const teacherId = Number(session.user.id);
+  const teacher = await getTeacherContext(Number(session.user.id));
+  if (!teacher) return null;
 
-  const rows = await prisma.questionBank.findMany({
-    where: { createdBy: teacherId },
-    orderBy: { updatedAt: "desc" },
-    include: { _count: { select: { questions: true } } },
-  });
+  const [ownRows, savedRows, sharedRows, subjects] = await Promise.all([
+    prisma.questionBank.findMany({
+      where: { createdBy: teacher.id },
+      orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
+      include: {
+        subjectRef: { select: { id: true, name: true, color: true } },
+        teacher: { select: { name: true } },
+        _count: { select: { questions: true } },
+      },
+    }),
+    prisma.teacherSavedBank.findMany({
+      where: {
+        teacherId: teacher.id,
+        bank: {
+          visibility: "DEPARTMENT",
+          ...(teacher.departmentId ? { departmentId: teacher.departmentId } : {}),
+          createdBy: { not: teacher.id },
+        },
+      },
+      orderBy: [{ isPinned: "desc" }, { createdAt: "desc" }],
+      include: {
+        bank: {
+          include: {
+            subjectRef: { select: { id: true, name: true, color: true } },
+            teacher: { select: { name: true } },
+            _count: { select: { questions: true } },
+          },
+        },
+      },
+    }),
+    teacher.departmentId
+      ? prisma.questionBank.findMany({
+          where: {
+            departmentId: teacher.departmentId,
+            visibility: "DEPARTMENT",
+            createdBy: { not: teacher.id },
+          },
+          orderBy: { updatedAt: "desc" },
+          include: {
+            subjectRef: { select: { id: true, name: true, color: true } },
+            teacher: { select: { name: true } },
+            _count: { select: { questions: true } },
+          },
+        })
+      : Promise.resolve([]),
+    teacher.departmentId
+      ? prisma.subject.findMany({
+          where: { departmentId: teacher.departmentId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, color: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
-  const banks = rows.map((b) => ({
-    id: b.id,
-    name: b.name,
-    description: b.description,
-    subject: b.subject,
-    questionCount: b._count.questions,
-  }));
+  const savedIdSet = new Set(savedRows.map((s) => s.bankId));
+
+  const format = (
+    b: (typeof ownRows)[number],
+    origin: "own" | "saved" | "shared",
+    isPinned: boolean,
+  ): BankSummary => {
+    const subjectName = b.subjectRef?.name ?? b.subject ?? null;
+    return {
+      id: b.id,
+      name: b.name,
+      description: b.description,
+      subjectId: b.subjectId,
+      subject: subjectName,
+      subjectColor: b.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+      visibility: b.visibility,
+      allowSelfPractice: b.allowSelfPractice,
+      isPinned,
+      isSaved: origin === "saved" || savedIdSet.has(b.id),
+      origin,
+      ownerId: b.createdBy,
+      ownerName: b.teacher.name,
+      copiedFromId: b.copiedFromId,
+      copiedFromTeacherName: b.copiedFromTeacherName,
+      questionCount: b._count.questions,
+      createdAt: b.createdAt.toISOString(),
+      updatedAt: b.updatedAt.toISOString(),
+    };
+  };
 
   return (
-    <div className="flex flex-col gap-7">
+    <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-1.5">
         <h1 className="text-2xl font-bold tracking-tight text-on-surface">题库管理</h1>
         <p className="text-sm text-on-surface-variant">
-          管理题库与题目；删除题库会删除其题目，但不影响已组卷的试卷快照。
+          管理个人题库或收藏引用同系部共享题库；已组卷的试卷与考试快照不受删改影响。
         </p>
       </header>
-      <BankList banks={banks} />
+
+      <BankList
+        initialData={{
+          ownBanks: ownRows.map((b) => format(b, "own", b.isPinned)),
+          savedBanks: savedRows.map((s) => format(s.bank, "saved", s.isPinned)),
+          sharedBanks: sharedRows.map((b) => format(b, "shared", false)),
+          subjects: subjects.map((s) => ({
+            id: s.id,
+            name: s.name,
+            color: s.color ?? subjectColorForName(s.name),
+          })),
+        }}
+      />
     </div>
   );
 }
