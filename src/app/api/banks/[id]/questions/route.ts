@@ -45,31 +45,40 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const kpParam = sp.get("knowledgePoint");
   const { page, pageSize, skip, take } = parsePagination(sp);
 
-  const where: Prisma.QuestionWhereInput = { bankId };
+  const andClauses: Prisma.QuestionWhereInput[] = [];
   if (qParam) {
     const terms = qParam.split(/\s+/).filter(Boolean);
-    if (terms.length > 0) {
-      where.AND = terms.map((term) => ({
+    for (const term of terms) {
+      andClauses.push({
         OR: [
           { stem: { contains: term } },
           { unit: { contains: term } },
           { knowledgePoint: { contains: term } },
         ],
-      }));
+      });
     }
   }
-  if (typeParam && (QUESTION_TYPES as readonly string[]).includes(typeParam)) {
-    where.type = typeParam as QType;
+  if (unitParam === "__EMPTY__") {
+    andClauses.push({ OR: [{ unit: null }, { unit: "" }] });
+  } else if (unitParam) {
+    andClauses.push({ unit: unitParam });
   }
-  if (diffParam && (DIFFICULTIES as readonly string[]).includes(diffParam)) {
-    where.difficulty = diffParam as Diff;
+  if (kpParam === "__EMPTY__") {
+    andClauses.push({ OR: [{ knowledgePoint: null }, { knowledgePoint: "" }] });
+  } else if (kpParam) {
+    andClauses.push({ knowledgePoint: kpParam });
   }
-  if (unitParam !== null) {
-    where.unit = unitParam === "__EMPTY__" ? null : unitParam;
-  }
-  if (kpParam !== null) {
-    where.knowledgePoint = kpParam === "__EMPTY__" ? null : kpParam;
-  }
+
+  const where: Prisma.QuestionWhereInput = {
+    bankId,
+    ...(typeParam && (QUESTION_TYPES as readonly string[]).includes(typeParam)
+      ? { type: typeParam as QType }
+      : {}),
+    ...(diffParam && (DIFFICULTIES as readonly string[]).includes(diffParam)
+      ? { difficulty: diffParam as Diff }
+      : {}),
+    ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+  };
 
   const [total, items, unitGroups, kpGroups, savedRecord] = await Promise.all([
     prisma.question.count({ where }),

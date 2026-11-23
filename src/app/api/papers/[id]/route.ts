@@ -217,7 +217,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   });
 
-  return ok({ id: paperId });
+  const freshQuestions = parsed.data.questions
+    ? await prisma.paperQuestion.findMany({
+        where: { paperId },
+        orderBy: { order: "asc" },
+        select: {
+          id: true,
+          sourceId: true,
+          sourceBankId: true,
+          sourceBankName: true,
+          order: true,
+          score: true,
+          type: true,
+          stem: true,
+          analysis: true,
+        },
+      })
+    : undefined;
+
+  return ok({
+    id: paperId,
+    ...(freshQuestions !== undefined ? { questions: freshQuestions } : {}),
+  });
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

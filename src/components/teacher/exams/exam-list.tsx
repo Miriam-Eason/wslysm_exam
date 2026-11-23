@@ -281,7 +281,17 @@ export function ExamList({
     setCopyTarget(e);
     setCopyName(`${e.name}（副本）`);
     setCopyClassIds(e.classes.map((c) => c.id));
-    setCopyDeadline(e.deadline ? new Date(e.deadline).toISOString().slice(0, 16) : "");
+    if (e.deadline) {
+      const d = new Date(e.deadline);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      setCopyDeadline(
+        Number.isNaN(d.getTime())
+          ? ""
+          : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`,
+      );
+    } else {
+      setCopyDeadline("");
+    }
   }
 
   async function submitCopy(ev: React.FormEvent) {

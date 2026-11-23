@@ -259,6 +259,34 @@ export function PaperDetailClient({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "保存失败");
+      if (Array.isArray(json.data?.questions)) {
+        setQuestions(
+          (
+            json.data.questions as Array<{
+              id: number;
+              sourceId: number | null;
+              sourceBankId: number | null;
+              sourceBankName: string | null;
+              order: number;
+              score: number;
+              type: QType;
+              stem: string;
+              analysis: string | null;
+            }>
+          ).map((q) => ({
+            id: q.id,
+            questionId: q.sourceId ?? undefined,
+            sourceId: q.sourceId,
+            sourceBankId: q.sourceBankId,
+            sourceBankName: q.sourceBankName,
+            order: q.order,
+            score: q.score,
+            type: q.type,
+            stem: q.stem,
+            analysis: q.analysis,
+          })),
+        );
+      }
       toast.success("试卷编排已保存");
       setDirty(false);
       router.refresh();

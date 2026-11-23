@@ -113,14 +113,24 @@ export function ExamDetail({
   const hasAttempts = exam.attemptCount > 0;
 
   // 编辑弹窗状态
-  const initDeadline = exam.deadline ? new Date(exam.deadline).toISOString().slice(0, 16) : "";
+  const toLocalParts = (iso: string | null) => {
+    if (!iso) return { date: "", time: "23:59" };
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return { date: "", time: "23:59" };
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return {
+      date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+      time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+    };
+  };
+  const initDl = toLocalParts(exam.deadline);
   const [editName, setEditName] = useState(exam.name);
   const [editType, setEditType] = useState<"EXAM" | "PRACTICE">(exam.type);
   const [editSubjectId, setEditSubjectId] = useState<number | null>(exam.subjectId);
   const [editSubjectName, setEditSubjectName] = useState(exam.subject ?? "");
   const [editClassIds, setEditClassIds] = useState<number[]>(exam.classes.map((c) => c.id));
-  const [editDeadlineDate, setEditDeadlineDate] = useState(initDeadline.slice(0, 10));
-  const [editDeadlineTime, setEditDeadlineTime] = useState(initDeadline.slice(11, 16) || "23:59");
+  const [editDeadlineDate, setEditDeadlineDate] = useState(initDl.date);
+  const [editDeadlineTime, setEditDeadlineTime] = useState(initDl.time);
   const [editTimeLimitMin, setEditTimeLimitMin] = useState(
     exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "",
   );
@@ -135,14 +145,14 @@ export function ExamDetail({
   const [copyDeadline, setCopyDeadline] = useState("");
 
   function openEdit() {
-    const dl = exam.deadline ? new Date(exam.deadline).toISOString().slice(0, 16) : "";
+    const dl = toLocalParts(exam.deadline);
     setEditName(exam.name);
     setEditType(exam.type);
     setEditSubjectId(exam.subjectId);
     setEditSubjectName(exam.subject ?? "");
     setEditClassIds(exam.classes.map((c) => c.id));
-    setEditDeadlineDate(dl.slice(0, 10));
-    setEditDeadlineTime(dl.slice(11, 16) || "23:59");
+    setEditDeadlineDate(dl.date);
+    setEditDeadlineTime(dl.time);
     setEditTimeLimitMin(exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "");
     setEditAllowRepeat(exam.allowRepeat);
     setEditRepeatLimit(exam.repeatLimit?.toString() ?? "");
