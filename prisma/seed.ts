@@ -1,6 +1,14 @@
-// 测试数据填充 —— 覆盖全链路：超管/教师/班级/学生/题库/题目/考试快照/作答/错题
+// 测试数据填充 —— 覆盖全链路：系部/科目/超管/教师/班级/学生/题库/题目/标准试卷/考试快照/作答/错题
 // 运行：npx prisma db seed   （会先清空再重建，幂等）
-import { PrismaClient, QuestionType, Difficulty, ExamType, AttemptStatus, Prisma } from "@prisma/client";
+import {
+  PrismaClient,
+  QuestionType,
+  Difficulty,
+  ExamType,
+  AttemptStatus,
+  ResourceVisibility,
+  Prisma,
+} from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { createHash } from "crypto";
 
@@ -41,35 +49,81 @@ function grade(type: QuestionType, answer: unknown, chosen: unknown): boolean {
 async function main() {
   console.log("🧹 清空旧数据...");
   // 按外键依赖顺序删除（子表 → 父表）
+  await prisma.studentQuestionProgress.deleteMany();
   await prisma.answerItem.deleteMany();
   await prisma.wrongQuestion.deleteMany();
   await prisma.attempt.deleteMany();
   await prisma.examClass.deleteMany();
   await prisma.examQuestion.deleteMany();
   await prisma.exam.deleteMany();
+  await prisma.teacherSavedPaper.deleteMany();
+  await prisma.paperQuestion.deleteMany();
+  await prisma.paper.deleteMany();
+  await prisma.teacherSavedBank.deleteMany();
   await prisma.questionKnowledgePoint.deleteMany();
   await prisma.question.deleteMany();
   await prisma.knowledgePoint.deleteMany();
   await prisma.questionBank.deleteMany();
+  await prisma.subject.deleteMany();
   await prisma.enrollment.deleteMany();
   await prisma.classTeacher.deleteMany();
   await prisma.class.deleteMany();
   await prisma.student.deleteMany();
   await prisma.teacher.deleteMany();
+  await prisma.department.deleteMany();
 
-  // ---------- 账号（密码哈希）----------
-  console.log("👤 创建教师 / 超管...");
+  // ---------- 系部与账号（密码哈希）----------
+  console.log("🏛️ 创建系部与教师 / 超管...");
+  const defaultDept = await prisma.department.create({
+    data: { name: "酒店管理系", sortOrder: 1 },
+  });
   const adminHash = await bcrypt.hash("admin123", 10);
   const teacherHash = await bcrypt.hash("teacher123", 10);
 
   await prisma.teacher.create({
-    data: { username: "admin", passwordHash: adminHash, name: "超级管理员", isAdmin: true },
+    data: {
+      username: "admin",
+      passwordHash: adminHash,
+      name: "超级管理员",
+      isAdmin: true,
+      departmentId: defaultDept.id,
+    },
   });
   const teacher1 = await prisma.teacher.create({
-    data: { username: "teacher01", passwordHash: teacherHash, name: "张老师" },
+    data: {
+      username: "teacher01",
+      passwordHash: teacherHash,
+      name: "张老师",
+      departmentId: defaultDept.id,
+    },
   });
   const teacher2 = await prisma.teacher.create({
-    data: { username: "teacher02", passwordHash: teacherHash, name: "李老师" },
+    data: {
+      username: "teacher02",
+      passwordHash: teacherHash,
+      name: "李老师",
+      departmentId: defaultDept.id,
+    },
+  });
+
+  // ---------- 科目字典 ----------
+  const subjectGeneral = await prisma.subject.create({
+    data: {
+      departmentId: defaultDept.id,
+      name: "综合",
+      color: "#0065c9",
+      sortOrder: 1,
+      createdBy: teacher1.id,
+    },
+  });
+  const subjectMath = await prisma.subject.create({
+    data: {
+      departmentId: defaultDept.id,
+      name: "数学",
+      color: "#2e7d32",
+      sortOrder: 2,
+      createdBy: teacher1.id,
+    },
   });
 
   // ---------- 班级 ----------
@@ -113,10 +167,29 @@ async function main() {
   // ---------- 题库与题目 ----------
   console.log("📚 创建题库与题目...");
   const bank1 = await prisma.questionBank.create({
-    data: { name: "通识基础题库", subject: "综合", description: "示例题库，含四种题型", createdBy: teacher1.id },
+    data: {
+      name: "通识基础题库",
+      subject: subjectGeneral.name,
+      subjectId: subjectGeneral.id,
+      departmentId: defaultDept.id,
+      description: "示例题库，含四种题型",
+      createdBy: teacher1.id,
+      visibility: ResourceVisibility.DEPARTMENT,
+    },
   });
   await prisma.questionBank.create({
-    data: { name: "数学题库", subject: "数学", createdBy: teacher1.id },
+    data: {
+      name: "数学题库",
+      subject: subjectMath.name,
+      subjectId: subjectMath.id,
+      departmentId: defaultDept.id,
+      createdBy: teacher1.id,
+      visibility: ResourceVisibility.DEPARTMENT,
+    },
+  });
+  // 同系部教师收藏引用示例
+  await prisma.teacherSavedBank.create({
+    data: { teacherId: teacher2.id, bankId: bank1.id, isPinned: true },
   });
 
   type Q = {
@@ -199,8 +272,33 @@ async function main() {
   });
   const bank1Questions = await prisma.question.findMany({ where: { bankId: bank1.id }, orderBy: { id: "asc" } });
 
-  // ---------- 组卷（整库快照）----------
-  console.log("🧾 组卷（复制为试卷快照）...");
+  // ---------- 标准试卷 + 组卷（整库快照）----------
+  console.log("📄 创建标准试卷并组卷（复制为试卷快照）...");
+  const paper = await prisma.paper.create({
+    data: {
+      name: "通识基础标准练习卷",
+      description: "由通识基础题库沉淀的标准示例试卷",
+      departmentId: defaultDept.id,
+      subjectId: subjectGeneral.id,
+      createdBy: teacher1.id,
+      visibility: ResourceVisibility.DEPARTMENT,
+      questions: {
+        create: bank1Questions.map((q, idx) => ({
+          sourceId: q.id,
+          sourceBankId: bank1.id,
+          sourceBankName: bank1.name,
+          order: idx + 1,
+          score: 20, // 5 题 × 20 = 100
+          type: q.type,
+          stem: q.stem,
+          options: q.options ?? Prisma.JsonNull,
+          answer: q.answer as Prisma.InputJsonValue,
+          analysis: q.analysis,
+        })),
+      },
+    },
+  });
+
   const exam = await prisma.exam.create({
     data: {
       name: "通识基础第一次练习",
@@ -211,10 +309,14 @@ async function main() {
       shuffleQuestions: false,
       shuffleOptions: false,
       createdBy: teacher1.id,
+      subjectId: subjectGeneral.id,
+      paperId: paper.id,
       classes: { create: [{ classId: class1.id }] },
       examQuestions: {
         create: bank1Questions.map((q, idx) => ({
           sourceId: q.id,
+          sourceBankId: bank1.id,
+          sourceBankName: bank1.name,
           order: idx + 1,
           score: 20, // 5 题 × 20 = 100
           type: q.type,

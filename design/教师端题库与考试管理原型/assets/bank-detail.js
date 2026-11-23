@@ -495,7 +495,7 @@
         ownerName: "陈瑜",
         origin: "own",
         visibility: "DEPARTMENT",
-        allowSelfPractice: true,
+        allowSelfPractice: false,
         copiedFromId: bank.id,
         copiedFromOwner: bank.ownerName,
         createdAt: new Date().toISOString().slice(0, 10),

@@ -239,12 +239,19 @@
     document.getElementById("edType").value = exam.type;
     document.getElementById("edSubject").innerHTML = ['<option value="">未归类</option>', ...liveSubjects.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)].join("");
     document.getElementById("edSubject").value = exam.subject || "";
-    document.getElementById("edClasses").innerHTML = classes.map((c) => `
-      <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px">
-        <input type="checkbox" value="${c.id}" ${exam.classIds.includes(c.id) ? "checked" : ""}>
-        <span>${escapeHtml(c.name)}</span>
-      </label>
-    `).join("");
+    const liveSub = storeState.studentSubmissionsByExam && storeState.studentSubmissionsByExam[exam.id];
+    const hasAttempts = exam.attemptCount > 0 || Boolean(liveSub);
+    document.getElementById("edClasses").innerHTML = classes.map((c) => {
+      const checked = exam.classIds.includes(c.id);
+      const locked = checked && hasAttempts;
+      return `
+        <label style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;${locked ? "cursor:not-allowed;background:var(--surface-low);opacity:.82" : "cursor:pointer"}" ${locked ? 'title="该班级已有作答记录，不允许移除"' : ""}>
+          <input type="checkbox" value="${c.id}" ${checked ? "checked" : ""} ${locked ? "disabled" : ""}>
+          <span>${escapeHtml(c.name)}</span>
+          ${locked ? '<span style="font-size:11px;color:var(--muted)">(已有作答锁定)</span>' : ""}
+        </label>
+      `;
+    }).join("");
     document.getElementById("edDeadline").value = exam.deadline ? exam.deadline.slice(0, 16) : "";
     document.getElementById("edTimeLimit").value = exam.timeLimitSec ? String(Math.floor(exam.timeLimitSec / 60)) : "";
     openModal(document.getElementById("editExamDialog"));

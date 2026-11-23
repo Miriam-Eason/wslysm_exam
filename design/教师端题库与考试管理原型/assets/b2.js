@@ -500,7 +500,7 @@
       ownerName: "陈瑜",
       origin: "own",
       visibility: "DEPARTMENT",
-      allowSelfPractice: true,
+      allowSelfPractice: false,
       copiedFromId: bank.id,
       copiedFromOwner: bank.ownerName,
       createdAt: new Date().toISOString().slice(0, 10),
@@ -586,7 +586,7 @@
     dialogMode = mode;
     dialogBankId = bank?.id ?? null;
     dialogVisibility = bank?.visibility || "DEPARTMENT";
-    dialogAllowPractice = bank?.allowSelfPractice ?? true;
+    dialogAllowPractice = bank?.allowSelfPractice ?? false;
     els.bankDialogTitle.textContent = mode === "edit" ? "编辑题库" : "新建题库";
     els.bankSubmit.textContent = mode === "edit" ? "保存" : "创建";
     els.bankNameInput.value = bank?.name ?? "";
