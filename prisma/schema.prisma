@@ -76,6 +76,7 @@ model Subject {
   papers           Paper[]
   exams            Exam[]
   questionProgress StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
 
   @@unique([departmentId, name]) // 同系部内科目名唯一
   @@index([departmentId])
@@ -120,6 +121,7 @@ model Student {
   attempts         Attempt[]
   wrongQuestions   WrongQuestion[]
   questionProgress StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
 }
 
 model Class {
@@ -182,8 +184,9 @@ model QuestionBank {
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
-  questions Question[]
-  savedBy   TeacherSavedBank[]
+  questions        Question[]
+  savedBy          TeacherSavedBank[]
+  selfPracticeLogs SelfPracticeLog[]
 
   @@index([createdBy, isPinned])
   @@index([departmentId, visibility])
@@ -230,8 +233,9 @@ model Question {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  knowledgePoints QuestionKnowledgePoint[] // 二期
-  studentProgress StudentQuestionProgress[]
+  knowledgePoints  QuestionKnowledgePoint[] // 二期
+  studentProgress  StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
 
   @@unique([bankId, contentHash]) // 库内去重；允许同题进多个题库
   @@index([type])
@@ -454,4 +458,24 @@ model StudentQuestionProgress {
 
   @@unique([studentId, questionId])
   @@index([studentId, subjectId, isMastered])
+}
+
+model SelfPracticeLog {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  questionId  Int
+  bankId      Int
+  subjectId   Int?
+  isCorrect   Boolean
+  durationSec Int      @default(0) // 单题活跃用时（秒，服务端封顶 300）
+  createdAt   DateTime @default(now())
+
+  student  Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  bank     QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  subject  Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([bankId, createdAt])
+  @@index([subjectId, createdAt])
 }

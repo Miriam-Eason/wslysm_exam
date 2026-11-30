@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, BookOpen, FileSpreadsheet, FileText } from "lucide-react";
+import { LayoutDashboard, Users, BookOpen, FileSpreadsheet, FileText, Activity } from "lucide-react";
 import { ResponsiveSidebar, type ShellNavItem } from "@/components/layout/responsive-shell";
 import { ChangePasswordDialog } from "@/components/teacher/change-password-dialog";
 
@@ -18,6 +18,7 @@ export function TeacherSidebar({
   const nav: ShellNavItem[] = [
     { href: "/teacher", label: "仪表盘", icon: LayoutDashboard },
     { href: "/teacher/classes", label: "班级管理", icon: Users },
+    { href: "/teacher/monitor", label: "学情监控", icon: Activity },
     { href: "/teacher/banks", label: "题库管理", icon: BookOpen },
     { href: "/teacher/papers", label: "试卷管理", icon: FileSpreadsheet },
     {

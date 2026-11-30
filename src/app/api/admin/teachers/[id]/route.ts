@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { updateTeacherSchema } from "@/lib/validations/teacher";
+import { transferTeachersDepartment } from "@/lib/department-transfer";
 
 function parseId(idParam: string) {
   const id = Number(idParam);
@@ -37,29 +38,51 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!dept) return fail("NOT_FOUND", "所属系部不存在");
   }
 
-  const data: {
-    name: string;
-    isAdmin: boolean;
-    passwordHash?: string;
-    departmentId?: number | null;
-  } = {
-    name: parsed.data.name,
-    isAdmin: parsed.data.isAdmin,
-  };
-  if (parsed.data.departmentId !== undefined) {
-    data.departmentId = parsed.data.departmentId;
-  }
-  if (parsed.data.password) {
-    data.passwordHash = await bcrypt.hash(parsed.data.password, 10);
-  }
+  const nextDeptId =
+    parsed.data.departmentId !== undefined ? parsed.data.departmentId : target.departmentId;
+  const departmentChanged =
+    parsed.data.departmentId !== undefined && parsed.data.departmentId !== target.departmentId;
 
-  const updated = await prisma.teacher.update({ where: { id }, data });
-  return ok({
-    id: updated.id,
-    name: updated.name,
-    isAdmin: updated.isAdmin,
-    departmentId: updated.departmentId,
+  const passwordHash = parsed.data.password
+    ? await bcrypt.hash(parsed.data.password, 10)
+    : undefined;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.teacher.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        isAdmin: parsed.data.isAdmin,
+        ...(passwordHash ? { passwordHash } : {}),
+        ...(departmentChanged ? {} : { departmentId: nextDeptId }),
+      },
+    });
+
+    let migratedBanks = 0;
+    let migratedPapers = 0;
+
+    if (departmentChanged) {
+      const transferRes = await transferTeachersDepartment(tx, {
+        teacherIds: [id],
+        departmentId: nextDeptId ?? null,
+        migrateResources: parsed.data.migrateResources,
+        operatorId: g.userId,
+      });
+      migratedBanks = transferRes.migratedBanks;
+      migratedPapers = transferRes.migratedPapers;
+    }
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      isAdmin: updated.isAdmin,
+      departmentId: nextDeptId ?? null,
+      migratedBanks,
+      migratedPapers,
+    };
   });
+
+  return ok(result);
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

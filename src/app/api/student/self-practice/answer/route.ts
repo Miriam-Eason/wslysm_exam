@@ -11,6 +11,7 @@ import { canStudentPracticeBank } from "@/lib/student-practice";
 const answerSchema = z.object({
   questionId: z.number().int().positive(),
   chosen: z.array(z.string()).min(1, "请先完成作答"),
+  durationSec: z.number().finite().min(0).max(3600).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -25,6 +26,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { questionId, chosen } = parsed.data;
+  const durationSec = Math.min(300, Math.max(0, Math.round(parsed.data.durationSec ?? 0)));
   if (!chosen.some((s) => s.trim().length > 0)) {
     return fail("VALIDATION", "请先完成作答后再提交");
   }
@@ -56,38 +58,51 @@ export async function POST(req: NextRequest) {
   );
   const now = new Date();
 
-  const progress = await prisma.studentQuestionProgress.upsert({
-    where: { studentId_questionId: { studentId, questionId } },
-    create: {
-      studentId,
-      questionId,
-      subjectId: question.bank.subjectId,
-      attemptCount: 1,
-      correctCount: isCorrect ? 1 : 0,
-      lastChosen: chosen,
-      lastResult: isCorrect,
-      isMastered: isCorrect,
-      lastPracticedAt: now,
-    },
-    update: {
-      subjectId: question.bank.subjectId,
-      attemptCount: { increment: 1 },
-      ...(isCorrect ? { correctCount: { increment: 1 } } : {}),
-      lastChosen: chosen,
-      lastResult: isCorrect,
-      isMastered: isCorrect,
-      lastPracticedAt: now,
-    },
-    select: {
-      questionId: true,
-      attemptCount: true,
-      correctCount: true,
-      lastResult: true,
-      isMastered: true,
-      isFlagged: true,
-      lastPracticedAt: true,
-    },
-  });
+  const [progress] = await prisma.$transaction([
+    prisma.studentQuestionProgress.upsert({
+      where: { studentId_questionId: { studentId, questionId } },
+      create: {
+        studentId,
+        questionId,
+        subjectId: question.bank.subjectId,
+        attemptCount: 1,
+        correctCount: isCorrect ? 1 : 0,
+        lastChosen: chosen,
+        lastResult: isCorrect,
+        isMastered: isCorrect,
+        lastPracticedAt: now,
+      },
+      update: {
+        subjectId: question.bank.subjectId,
+        attemptCount: { increment: 1 },
+        ...(isCorrect ? { correctCount: { increment: 1 } } : {}),
+        lastChosen: chosen,
+        lastResult: isCorrect,
+        isMastered: isCorrect,
+        lastPracticedAt: now,
+      },
+      select: {
+        questionId: true,
+        attemptCount: true,
+        correctCount: true,
+        lastResult: true,
+        isMastered: true,
+        isFlagged: true,
+        lastPracticedAt: true,
+      },
+    }),
+    prisma.selfPracticeLog.create({
+      data: {
+        studentId,
+        questionId,
+        bankId: question.bankId,
+        subjectId: question.bank.subjectId,
+        isCorrect,
+        durationSec,
+        createdAt: now,
+      },
+    }),
+  ]);
 
   return ok({
     questionId,

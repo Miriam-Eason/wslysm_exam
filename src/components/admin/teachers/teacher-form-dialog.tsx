@@ -50,7 +50,11 @@ export function TeacherFormDialog({
         : "",
   );
   const [isAdmin, setIsAdmin] = useState(teacher?.isAdmin ?? false);
+  const [migrateResources, setMigrateResources] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  const deptVal = departmentId ? Number(departmentId) : null;
+  const deptChanged = isEdit && deptVal !== (teacher?.departmentId ?? null);
 
   function reset() {
     setUsername(teacher?.username ?? "");
@@ -64,6 +68,7 @@ export function TeacherFormDialog({
           : "",
     );
     setIsAdmin(teacher?.isAdmin ?? false);
+    setMigrateResources(true);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -72,9 +77,14 @@ export function TeacherFormDialog({
     try {
       const url = isEdit ? `/api/admin/teachers/${teacher!.id}` : "/api/admin/teachers";
       const method = isEdit ? "PATCH" : "POST";
-      const deptVal = departmentId ? Number(departmentId) : null;
       const body = isEdit
-        ? { name, isAdmin, departmentId: deptVal, ...(password ? { password } : {}) }
+        ? {
+            name,
+            isAdmin,
+            departmentId: deptVal,
+            migrateResources,
+            ...(password ? { password } : {}),
+          }
         : { username, name, isAdmin, departmentId: deptVal, password };
       const res = await fetch(url, {
         method,
@@ -83,7 +93,13 @@ export function TeacherFormDialog({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "操作失败");
-      toast.success(isEdit ? "已保存" : "已创建教师账号");
+      if (isEdit && (json.data?.migratedBanks > 0 || json.data?.migratedPapers > 0)) {
+        toast.success(
+          `已保存（迁移题库 ${json.data.migratedBanks} / 试卷 ${json.data.migratedPapers}）`,
+        );
+      } else {
+        toast.success(isEdit ? "已保存" : "已创建教师账号");
+      }
       setOpen(false);
       router.refresh();
     } catch (err) {
@@ -152,6 +168,16 @@ export function TeacherFormDialog({
                   </option>
                 ))}
               </Select>
+              {deptChanged && (
+                <label className="mt-1 flex items-start gap-2 text-xs text-on-surface-variant">
+                  <Checkbox
+                    checked={migrateResources}
+                    onChange={(e) => setMigrateResources(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>同步迁移该教师名下的题库、试卷与考试科目至新系部</span>
+                </label>
+              )}
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="password">{isEdit ? "重置密码（可选）" : "密码"}</Label>

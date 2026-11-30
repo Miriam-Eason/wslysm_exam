@@ -23,6 +23,7 @@ export const updateTeacherSchema = z.object({
   isAdmin: z.boolean(),
   password: z.union([passwordSchema, z.literal("")]).optional(),
   departmentId: z.number().int().positive().nullable().optional(),
+  migrateResources: z.boolean().optional().default(true),
 });
 
 export const transferDepartmentSchema = z.object({

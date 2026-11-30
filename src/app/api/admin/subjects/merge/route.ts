@@ -55,6 +55,10 @@ export async function POST(req: NextRequest) {
         where: { subjectId: { in: sourceIds } },
         data: { subjectId: target.id },
       }),
+      tx.selfPracticeLog.updateMany({
+        where: { subjectId: { in: sourceIds } },
+        data: { subjectId: target.id },
+      }),
     ]);
 
     const deleted = await tx.subject.deleteMany({

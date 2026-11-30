@@ -8,7 +8,7 @@
 - [class-access.ts](../../lib/class-access.ts)：区分班级创建者与授课教师；[teacher-access.ts](../../lib/teacher-access.ts)：系部资源读写权限（`canReadBank`/`canWriteBank`/`canReadPaper`/`canWritePaper`）与科目归一。
 - [student-practice.ts](../../lib/student-practice.ts)：学生可见考试聚合与 `Enrollment -> Class -> ClassTeacher -> (own ∪ saved)` 自主刷题题库聚合。
 - [validations](../../lib/validations) 提供全部 Zod 输入校验；[export-stats.ts](../../lib/export-stats.ts) 生成 `.xlsx` 成绩单导出。
-- 教师端新增核心路由：`/api/subjects`、`/api/banks/:id/{save,pin,copy}`、`/api/compose/{dimensions,preview,replace-one}`、`/api/papers/*`、`/api/exams/:id/{copy,restore,stats/export}`；超管端：`/api/admin/{departments,subjects,subjects/merge,teachers/transfer-department,browse}`。
+- 教师端新增核心路由：`/api/subjects`、`/api/banks/:id/{save,pin,copy}`、`/api/compose/{dimensions,preview,replace-one}`、`/api/papers/*`、`/api/exams/:id/{copy,restore,stats/export}`、`/api/teacher/monitor`、`/api/teacher/monitor/students/:studentId`；超管端：`/api/admin/{departments,subjects,subjects/merge,teachers/transfer-department,browse}`。
 - 学生作答与刷题链路：[科目列表](student/subjects/route.ts) / [科目详情](student/subjects/[subjectId]/exams/route.ts)；考试作答 [开始/续答](student/exams/[id]/attempt/route.ts) → [保存](student/attempts/[id]/save/route.ts) → [提交](student/attempts/[id]/submit/route.ts) → [结果](student/attempts/[id]/result/route.ts)；自主刷题 [章节](student/self-practice/chapters/route.ts) → [拉题](student/self-practice/questions/route.ts) → [判分](student/self-practice/answer/route.ts) / [标记](student/self-practice/flag/route.ts)。
 - 题目、组卷、导入及判分能力见 [lib/AGENTS.md](../../lib/AGENTS.md)，不要在新接口中另建一套规则。
 

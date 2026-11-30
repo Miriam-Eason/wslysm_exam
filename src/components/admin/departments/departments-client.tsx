@@ -177,7 +177,7 @@ export function DepartmentsClient({
     try {
       const url = editingSub ? `/api/admin/subjects/${editingSub.id}` : "/api/admin/subjects";
       const payload = editingSub
-        ? { name: subName.trim(), color: subColor }
+        ? { departmentId: subDeptId, name: subName.trim(), color: subColor }
         : { departmentId: subDeptId, name: subName.trim(), color: subColor };
       const res = await fetch(url, {
         method: editingSub ? "PATCH" : "POST",
@@ -186,7 +186,18 @@ export function DepartmentsClient({
       });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "保存失败");
-      toast.success(editingSub ? "科目已更新" : "已新建科目");
+      if (json.data?.renamedTo) {
+        toast.warning(
+          `目标系部存在同名科目，已自动重命名为「${json.data.renamedTo}」，请尽快修改名称或合并`,
+          { duration: 8000 },
+        );
+      } else if (json.data?.movedDepartment) {
+        toast.success(
+          `科目已划转至新系部（同步迁移题库 ${json.data.updatedBanks ?? 0} / 试卷 ${json.data.updatedPapers ?? 0}）`,
+        );
+      } else {
+        toast.success(editingSub ? "科目已更新" : "已新建科目");
+      }
       setSubDialogOpen(false);
       router.refresh();
     } catch (err) {
@@ -536,7 +547,6 @@ export function DepartmentsClient({
                 <Select
                   id="subDept"
                   value={String(subDeptId)}
-                  disabled={!!editingSub}
                   onChange={(e) => setSubDeptId(Number(e.target.value))}
                 >
                   {departments.map((d) => (
@@ -545,6 +555,12 @@ export function DepartmentsClient({
                     </option>
                   ))}
                 </Select>
+                {editingSub && subDeptId !== editingSub.departmentId && (
+                  <p className="text-xs text-warning">
+                    将同步迁移 {editingSub.bankCount} 个题库与 {editingSub.paperCount}{" "}
+                    份试卷至目标系部；若目标系部已存在同名科目，将自动附加老师姓名后缀。
+                  </p>
+                )}
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="subName">科目名称</Label>

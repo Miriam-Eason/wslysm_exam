@@ -14,6 +14,7 @@ export const createAdminSubjectSchema = z.object({
 });
 
 export const updateAdminSubjectSchema = z.object({
+  departmentId: z.number().int().positive("请选择所属系部").optional(),
   name: z.string().trim().min(1, "科目名称不能为空").max(60, "科目名称最多 60 字").optional(),
   color: z.string().trim().max(20).nullable().optional(),
   sortOrder: z.number().int().min(0).max(9999).optional(),

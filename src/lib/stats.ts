@@ -268,13 +268,19 @@ export type StudentAttemptDetail = {
   }[];
 };
 
-// 取该学生在此考试的最近一次已提交作答详情（教师下钻用）
+// 取该学生在此考试的指定或最近一次已提交作答详情（教师下钻用）
 export async function getStudentLatestAttemptDetail(
   examId: number,
   studentId: number,
+  attemptId?: number | null,
 ): Promise<StudentAttemptDetail | null> {
   const attempt = await prisma.attempt.findFirst({
-    where: { examId, studentId, status: "SUBMITTED" },
+    where: {
+      examId,
+      studentId,
+      status: "SUBMITTED",
+      ...(attemptId ? { id: attemptId } : {}),
+    },
     orderBy: { attemptNo: "desc" },
     select: {
       id: true,

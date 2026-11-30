@@ -9,7 +9,7 @@
 | 角色路由与登录 | [教师/学生登录路由组](%28auth%29)、[管理员登录](superadmin/page.tsx)、[auth.ts](../auth.ts)、[proxy.ts](../proxy.ts) |
 | 教师与超管布局 | [teacher/layout.tsx](teacher/layout.tsx)、[admin/layout.tsx](admin/layout.tsx)、[ResponsiveSidebar](../components/layout/responsive-shell.tsx) |
 | 超管业务页面 | [控制台](admin/page.tsx)、[系部与科目](admin/departments/page.tsx)、[教师管理](admin/teachers/page.tsx)、[学生管理](admin/students/page.tsx)、[全局数据浏览](admin/browse/page.tsx) |
-| 教师端页面 | [工作台](teacher/page.tsx)、[题库](teacher/banks/page.tsx)、[试卷库](teacher/papers/page.tsx)、[考试与统计](teacher/exams/page.tsx) |
+| 教师端页面 | [工作台](teacher/page.tsx)、[学情监控](teacher/monitor/page.tsx)、[题库](teacher/banks/page.tsx)、[试卷库](teacher/papers/page.tsx)、[考试与统计](teacher/exams/page.tsx) |
 | 学生页面与作答 | [student/layout.tsx](student/layout.tsx)、[首页](student/page.tsx)、[科目详情/自主刷题](student/subjects/[subjectId]/page.tsx)、[作答客户端](student/exams/[id]/exam-client.tsx)、[错题本](student/wrong/page.tsx) |
 
 ## 修改要求

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, ChevronRight, Download, Users, ArrowLeft } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Users, ArrowLeft, Activity } from "lucide-react";
 import { requireRole } from "@/lib/auth-guard";
 import { loadClassForTeacher } from "@/lib/class-access";
 import { prisma } from "@/lib/prisma";
@@ -66,6 +66,12 @@ export default async function ClassDetailPage({
             </p>
           </div>
           <div className="flex items-center gap-2">
+            <Button asChild variant="outline">
+              <Link href={`/teacher/monitor?classId=${classId}`}>
+                <Activity className="size-4" />
+                学情监控
+              </Link>
+            </Button>
             <Button asChild variant="outline">
               <a href="/api/students/template">
                 <Download className="size-4" />

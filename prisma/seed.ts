@@ -49,6 +49,7 @@ function grade(type: QuestionType, answer: unknown, chosen: unknown): boolean {
 async function main() {
   console.log("🧹 清空旧数据...");
   // 按外键依赖顺序删除（子表 → 父表）
+  await prisma.selfPracticeLog.deleteMany();
   await prisma.studentQuestionProgress.deleteMany();
   await prisma.answerItem.deleteMany();
   await prisma.wrongQuestion.deleteMany();
@@ -175,6 +176,7 @@ async function main() {
       description: "示例题库，含四种题型",
       createdBy: teacher1.id,
       visibility: ResourceVisibility.DEPARTMENT,
+      allowSelfPractice: true,
     },
   });
   await prisma.questionBank.create({
@@ -377,6 +379,88 @@ async function main() {
     }
     await prisma.attempt.update({ where: { id: attempt.id }, data: { score: totalScore } });
     console.log(`   学生 ${studentId} 得分 ${totalScore}`);
+  }
+
+  // ---------- 自主刷题进度与流水 ----------
+  console.log("🎯 生成自主刷题示例记录...");
+  const now = new Date();
+  const samplePracticeLogs: Array<{
+    studentId: number;
+    question: (typeof bank1Questions)[number];
+    chosen: Prisma.InputJsonValue;
+    isCorrect: boolean;
+    durationSec: number;
+    minutesAgo: number;
+  }> = [
+    {
+      studentId: students[0].id,
+      question: bank1Questions[0],
+      chosen: ["C"],
+      isCorrect: true,
+      durationSec: 22,
+      minutesAgo: 18,
+    },
+    {
+      studentId: students[0].id,
+      question: bank1Questions[1],
+      chosen: ["A", "B", "D"],
+      isCorrect: true,
+      durationSec: 38,
+      minutesAgo: 15,
+    },
+    {
+      studentId: students[1].id,
+      question: bank1Questions[0],
+      chosen: ["A"],
+      isCorrect: false,
+      durationSec: 29,
+      minutesAgo: 10,
+    },
+    {
+      studentId: students[1].id,
+      question: bank1Questions[2],
+      chosen: ["F"],
+      isCorrect: true,
+      durationSec: 17,
+      minutesAgo: 8,
+    },
+  ];
+
+  for (const item of samplePracticeLogs) {
+    const practicedAt = new Date(now.getTime() - item.minutesAgo * 60 * 1000);
+    await prisma.studentQuestionProgress.upsert({
+      where: { studentId_questionId: { studentId: item.studentId, questionId: item.question.id } },
+      create: {
+        studentId: item.studentId,
+        questionId: item.question.id,
+        subjectId: subjectGeneral.id,
+        attemptCount: 1,
+        correctCount: item.isCorrect ? 1 : 0,
+        lastChosen: item.chosen,
+        lastResult: item.isCorrect,
+        isMastered: item.isCorrect,
+        lastPracticedAt: practicedAt,
+      },
+      update: {
+        attemptCount: { increment: 1 },
+        ...(item.isCorrect ? { correctCount: { increment: 1 } } : {}),
+        lastChosen: item.chosen,
+        lastResult: item.isCorrect,
+        isMastered: item.isCorrect,
+        lastPracticedAt: practicedAt,
+      },
+    });
+    await prisma.selfPracticeLog.create({
+      data: {
+        studentId: item.studentId,
+        questionId: item.question.id,
+        bankId: bank1.id,
+        subjectId: subjectGeneral.id,
+        isCorrect: item.isCorrect,
+        durationSec: item.durationSec,
+        createdAt: practicedAt,
+      },
+    });
   }
 
   console.log("\n✅ Seed 完成！");

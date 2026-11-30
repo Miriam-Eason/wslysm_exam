@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { StudentTabBar } from "@/components/student/student-tab-bar";
@@ -158,6 +158,8 @@ export function SubjectDetailClient({
   const [submittingAnswer, setSubmittingAnswer] = useState(false);
   const [togglingFlag, setTogglingFlag] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const activeAccumMsRef = useRef(0);
+  const activeStartMsRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -284,11 +286,15 @@ export function SubjectDetailClient({
       return;
     }
     setSubmittingAnswer(true);
+    const elapsedMs =
+      activeAccumMsRef.current +
+      (activeStartMsRef.current !== null ? Date.now() - activeStartMsRef.current : 0);
+    const durationSec = Math.min(300, Math.max(0, Math.round(elapsedMs / 1000)));
     try {
       const res = await fetch("/api/student/self-practice/answer", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ questionId: q.id, chosen }),
+        body: JSON.stringify({ questionId: q.id, chosen, durationSec }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -358,6 +364,32 @@ export function SubjectDetailClient({
 
   const inActiveSession =
     mainTab === "practice" && practiceView === "session" && currentQuestion !== null;
+  const currentQuestionRevealed = Boolean(currentQuestion && revealed[currentQuestion.id]);
+
+  useEffect(() => {
+    activeAccumMsRef.current = 0;
+    if (!inActiveSession || !currentQuestion || currentQuestionRevealed) {
+      activeStartMsRef.current = null;
+      return;
+    }
+
+    activeStartMsRef.current = document.hidden ? null : Date.now();
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (activeStartMsRef.current !== null) {
+          activeAccumMsRef.current += Date.now() - activeStartMsRef.current;
+          activeStartMsRef.current = null;
+        }
+      } else if (activeStartMsRef.current === null) {
+        activeStartMsRef.current = Date.now();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [inActiveSession, currentQuestion, currentQuestionRevealed]);
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-[430px] flex-col">
