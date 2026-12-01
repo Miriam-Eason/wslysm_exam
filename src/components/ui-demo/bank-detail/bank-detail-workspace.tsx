@@ -24,7 +24,6 @@ import {
   SlidersHorizontal,
   Tags,
   Trash2,
-  Wrench,
   X,
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
@@ -37,8 +36,11 @@ import { Checkbox } from "@/components/arc/checkbox/checkbox";
 import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
 import { Dialog, DialogClose, DialogContent } from "@/components/arc/dialog/dialog";
 import { Drawer, DrawerContent } from "@/components/arc/drawer/drawer";
-import { DropdownMenu, type DropdownItem } from "@/components/arc/dropdown-menu/dropdown-menu";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
+import {
+  ExpandingButtonGroup,
+  type ExpandingButtonGroupItem,
+} from "@/components/arc/expanding-button-group/expanding-button-group";
 import {
   FloatingButtonGroup,
   type FloatingButtonGroupItem,
@@ -328,12 +330,12 @@ export function BankDetailWorkspace({
     router.push(demoRoutes.bankDetail(json.data.id));
   }
 
-  async function downloadTemplate() {
+  async function downloadTemplate(): Promise<boolean> {
     try {
       const res = await fetch(`/api/banks/${bank.id}/questions/template`);
       if (!res.ok) {
         toast({ type: "error", title: "模板下载失败，请重试" });
-        return;
+        return false;
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -345,8 +347,10 @@ export function BankDetailWorkspace({
       a.click();
       URL.revokeObjectURL(url);
       toast({ type: "success", title: "已下载题目导入模板" });
+      return true;
     } catch {
       toast({ type: "error", title: "模板下载失败，请检查网络连接" });
+      return false;
     }
   }
 
@@ -447,28 +451,54 @@ export function BankDetailWorkspace({
         }
       : null;
 
-  const toolItems: DropdownItem[] = [
+  const toolItems: ExpandingButtonGroupItem[] = [
+    ...(bank.isOwner
+      ? [
+          {
+            id: "batch",
+            label: batchMode ? "退出批量" : "批量管理",
+            icon: <ListChecks size={16} strokeWidth={1.75} />,
+            onSelect: () => {
+              setBatchMode((prev) => {
+                if (prev) setRawSelectedIds([]);
+                return !prev;
+              });
+              return false;
+            },
+          } satisfies ExpandingButtonGroupItem,
+        ]
+      : []),
     ...(subjectOption
       ? [
           {
-            label: "课程章节管理",
-            icon: <BookMarked size={15} strokeWidth={1.75} />,
-            onSelect: () => setChapterOpen(true),
-          } satisfies DropdownItem,
+            id: "chapters",
+            label: "课程章节",
+            icon: <BookMarked size={16} strokeWidth={1.75} />,
+            onSelect: () => {
+              setChapterOpen(true);
+              return false;
+            },
+          } satisfies ExpandingButtonGroupItem,
         ]
       : []),
     ...(bank.isOwner
       ? [
           {
-            label: "批量导入 Excel",
-            icon: <FileUp size={15} strokeWidth={1.75} />,
-            onSelect: () => setImportOpen(true),
-          } satisfies DropdownItem,
+            id: "import",
+            label: "批量导入",
+            icon: <FileUp size={16} strokeWidth={1.75} />,
+            onSelect: () => {
+              setImportOpen(true);
+              return false;
+            },
+          } satisfies ExpandingButtonGroupItem,
           {
-            label: "下载导入模板",
-            icon: <Download size={15} strokeWidth={1.75} />,
-            onSelect: () => void downloadTemplate(),
-          } satisfies DropdownItem,
+            id: "template",
+            label: "下载模板",
+            icon: <Download size={16} strokeWidth={1.75} />,
+            doneLabel: "已下载",
+            onSelect: () => downloadTemplate(),
+          } satisfies ExpandingButtonGroupItem,
         ]
       : []),
   ];
@@ -1052,7 +1082,9 @@ export function BankDetailWorkspace({
     <ImportQuestionsContent
       bankId={bank.id}
       onBusyChange={setImportBusy}
-      onDownloadTemplate={downloadTemplate}
+      onDownloadTemplate={async () => {
+        await downloadTemplate();
+      }}
       onClose={() => setImportOpen(false)}
       onImported={(createdCount) => {
         if (createdCount > 0) {
@@ -1345,27 +1377,11 @@ export function BankDetailWorkspace({
             </div>
 
             <div className={styles.toolbarRight}>
-              {bank.isOwner && (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => {
-                    setBatchMode((prev) => {
-                      if (prev) setRawSelectedIds([]);
-                      return !prev;
-                    });
-                  }}
-                >
-                  <ListChecks size={16} strokeWidth={1.75} aria-hidden={true} />
-                  <span>{batchMode ? "退出批量" : "批量管理"}</span>
-                </Button>
-              )}
-
               {toolItems.length > 0 && (
-                <DropdownMenu
-                  label="工具"
-                  icon={<Wrench size={15} strokeWidth={1.75} />}
+                <ExpandingButtonGroup
+                  size="md"
+                  label="题库工具"
+                  defaultExpanded={bank.isOwner ? "batch" : "chapters"}
                   items={toolItems}
                 />
               )}
@@ -1940,6 +1956,7 @@ export function BankDetailWorkspace({
           }}
         >
           <DialogContent
+            className={styles.importDialogContent}
             title="批量导入题目"
             description="上传 .xlsx 表格自动预检去重，并支持同步新建课程章节。"
             onEscapeKeyDown={(e) => {

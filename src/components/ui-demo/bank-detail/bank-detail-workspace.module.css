@@ -847,6 +847,10 @@
   padding-top: var(--space-4);
 }
 
+.importDialogContent {
+  width: min(calc(100% - var(--space-8)), 580px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .helpIconBtn,
   .facetBtn,
