@@ -320,7 +320,7 @@ export function PaperDetailClient({
       const res = await fetch(`/api/papers/${initialPaper.id}/copy`, { method: "POST" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "复制失败");
-      toast.success("已复制为我的标准试卷，正打开…");
+      toast.success("已复制为个人私有副本，可在需要时手动设为系部共享，正打开…");
       router.push(`/teacher/papers/${json.data.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "复制失败");

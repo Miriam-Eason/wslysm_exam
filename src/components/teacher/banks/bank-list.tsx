@@ -55,6 +55,7 @@ import {
   AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 import { SubjectCombobox, type SubjectOption } from "@/components/teacher/subject-combobox";
+import { CourseChaptersDialog } from "@/components/teacher/banks/course-chapters-dialog";
 import { cn } from "@/lib/utils";
 
 export type BankSummary = {
@@ -212,6 +213,10 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const activeFilterSubjectId = useMemo(() => {
+    const parsed = Number(subjectFilter);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  }, [subjectFilter]);
 
   function openCreate() {
     setEditing(null);
@@ -299,7 +304,9 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
       const res = await fetch(`/api/banks/${b.id}/copy`, { method: "POST" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "复制失败");
-      toast.success(`已复制「${b.name}」为个人可编辑副本（共 ${json.data.questionCount} 题）`);
+      toast.success(
+        `已复制为个人私有副本「${json.data.name ?? b.name}」（共 ${json.data.questionCount} 题），可在需要时手动设为系部共享`,
+      );
       setScope("mine");
       setSubjectFilter("all");
       setPage(1);
@@ -489,7 +496,7 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
       {/* 主列表区 */}
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-[220px] flex-1 items-center gap-2">
+          <div className="flex w-full min-w-0 flex-1 items-center gap-2 sm:w-auto sm:min-w-[220px]">
             <Button
               type="button"
               variant="outline"
@@ -528,7 +535,7 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select
               value={sortBy}
               onChange={(e) => {
@@ -541,6 +548,11 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
               <option value="name">名称排序</option>
               <option value="count">题目数排序</option>
             </Select>
+            <CourseChaptersDialog
+              subjects={data.subjects}
+              defaultSubjectId={activeFilterSubjectId}
+              onChanged={reloadData}
+            />
             <Button onClick={openCreate}>
               <Plus className="size-4" />
               新建题库
@@ -727,7 +739,7 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
 
       {/* 移动端底部筛选面板 */}
       <Dialog open={mobileFilterOpen} onOpenChange={setMobileFilterOpen}>
-        <DialogContent className="max-h-[80vh] overflow-y-auto">
+        <DialogContent className="max-h-[85dvh] w-[calc(100vw-2rem)] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>筛选题库</DialogTitle>
           </DialogHeader>
@@ -737,7 +749,7 @@ export function BankList({ initialData }: { initialData: BankPayload }) {
 
       {/* 新建 / 编辑题库弹窗 */}
       <Dialog open={formOpen} onOpenChange={setFormOpen}>
-        <DialogContent>
+        <DialogContent className="max-h-[85dvh] w-[calc(100vw-2rem)] overflow-y-auto">
           <form onSubmit={submitForm} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>{editing ? "编辑题库" : "新建题库"}</DialogTitle>

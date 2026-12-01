@@ -1,5 +1,6 @@
 // 跨库联合组卷服务端辅助：鉴权加载多题库、计算统一身份键、聚合去重维度
 import { prisma } from "@/lib/prisma";
+import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
 import { questionIdentityHash } from "@/lib/question-hash";
 import { canReadBank, type TeacherContext } from "@/lib/teacher-access";
 import { dedupeCandidatesAcrossBanks, type CrossBankCandidate } from "@/lib/exam-compose";
@@ -36,6 +37,7 @@ export async function loadReadableBanksQuestions(
   ok: true;
   banks: { id: number; name: string; subjectId: number | null; subject: string | null }[];
   questions: LoadedBankQuestion[];
+  unitOrderMap: Map<string, number>;
 } | {
   ok: false;
   code: "NOT_FOUND" | "FORBIDDEN";
@@ -66,23 +68,50 @@ export async function loadReadableBanksQuestions(
   }
 
   const bankById = new Map(banks.map((b) => [b.id, b]));
-  const rows = await prisma.question.findMany({
-    where: { bankId: { in: uniqueIds } },
-    orderBy: { id: "asc" },
-    select: {
-      id: true,
-      bankId: true,
-      type: true,
-      difficulty: true,
-      unit: true,
-      knowledgePoint: true,
-      stem: true,
-      options: true,
-      answer: true,
-      analysis: true,
-      contentHash: true,
-    },
-  });
+  const subjectIds = [
+    ...new Set(banks.map((b) => b.subjectId).filter((id): id is number => id !== null)),
+  ];
+
+  const [rows, chapters] = await Promise.all([
+    prisma.question.findMany({
+      where: { bankId: { in: uniqueIds } },
+      orderBy: { id: "asc" },
+      select: {
+        id: true,
+        bankId: true,
+        type: true,
+        difficulty: true,
+        unit: true,
+        knowledgePoint: true,
+        stem: true,
+        options: true,
+        answer: true,
+        analysis: true,
+        contentHash: true,
+      },
+    }),
+    subjectIds.length > 0
+      ? prisma.courseChapter.findMany({
+          where: { subjectId: { in: subjectIds } },
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: { name: true, sortOrder: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const unitOrderMap = new Map<string, number>();
+  if (subjectIds.length === 1) {
+    chapters.forEach((ch, idx) => {
+      if (!unitOrderMap.has(ch.name)) unitOrderMap.set(ch.name, idx);
+    });
+  } else {
+    for (const ch of chapters) {
+      const prev = unitOrderMap.get(ch.name);
+      if (prev === undefined || ch.sortOrder < prev) {
+        unitOrderMap.set(ch.name, ch.sortOrder);
+      }
+    }
+  }
 
   const questions: LoadedBankQuestion[] = rows.map((r) => ({
     id: r.id,
@@ -114,12 +143,14 @@ export async function loadReadableBanksQuestions(
       subject: b.subject,
     })),
     questions,
+    unitOrderMap,
   };
 }
 
 export function aggregateDeduplicatedDimensions(
   questions: LoadedBankQuestion[],
   bankOrder: number[],
+  unitOrderMap?: Map<string, number>,
 ) {
   const deduped = dedupeCandidatesAcrossBanks(questions, bankOrder);
 
@@ -146,9 +177,16 @@ export function aggregateDeduplicatedDimensions(
     kpCounts.set(kp, (kpCounts.get(kp) ?? 0) + 1);
   }
 
-  const sortBuckets = (m: Map<string, number>) =>
+  const sortBuckets = (m: Map<string, number>, useUnitOrder: boolean) =>
     [...m.entries()]
       .sort(([a], [b]) => {
+        if (useUnitOrder) {
+          return compareUnitValues(
+            normalizeChapterName(a) ?? "",
+            normalizeChapterName(b) ?? "",
+            unitOrderMap,
+          );
+        }
         if (a === "") return 1;
         if (b === "") return -1;
         return a.localeCompare(b, "zh-CN");
@@ -159,8 +197,8 @@ export function aggregateDeduplicatedDimensions(
     rawTotal: questions.length,
     total: deduped.length,
     duplicateRemoved: questions.length - deduped.length,
-    units: sortBuckets(unitCounts),
-    knowledgePoints: sortBuckets(kpCounts),
+    units: sortBuckets(unitCounts, true),
+    knowledgePoints: sortBuckets(kpCounts, false),
     types: Object.entries(typeCounts).map(([value, count]) => ({ value: value as QType, count })),
     difficulties: Object.entries(difficultyCounts).map(([value, count]) => ({
       value: value as Diff,

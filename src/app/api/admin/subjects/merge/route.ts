@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import { mergeSubjectChaptersIntoTarget } from "@/lib/course-chapters";
 import { mergeSubjectsSchema } from "@/lib/validations/subject";
 
 export async function POST(req: NextRequest) {
@@ -38,6 +39,11 @@ export async function POST(req: NextRequest) {
   }
 
   const result = await prisma.$transaction(async (tx) => {
+    await mergeSubjectChaptersIntoTarget(tx, {
+      sourceSubjectIds: sourceIds,
+      targetSubjectId: target.id,
+    });
+
     const [banks, papers, exams, progress] = await Promise.all([
       tx.questionBank.updateMany({
         where: { subjectId: { in: sourceIds } },

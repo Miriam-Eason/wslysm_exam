@@ -73,6 +73,7 @@ model Subject {
   updatedAt    DateTime   @updatedAt
 
   banks            QuestionBank[]
+  chapters         CourseChapter[]
   papers           Paper[]
   exams            Exam[]
   questionProgress StudentQuestionProgress[]
@@ -80,6 +81,23 @@ model Subject {
 
   @@unique([departmentId, name]) // 同系部内科目名唯一
   @@index([departmentId])
+}
+
+model CourseChapter {
+  id        Int      @id @default(autoincrement())
+  subjectId Int
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(100)
+  sortOrder Int      @default(0)
+  createdBy Int?
+  creator   Teacher? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions Question[]
+
+  @@unique([subjectId, name])
+  @@index([subjectId, sortOrder])
 }
 
 // ============================================================
@@ -103,6 +121,7 @@ model Teacher {
   papers          Paper[]
   savedPapers     TeacherSavedPaper[]
   createdSubjects Subject[]
+  createdChapters CourseChapter[]
   exams           Exam[]
 
   @@index([departmentId])
@@ -218,9 +237,11 @@ model Question {
   difficulty Difficulty   @default(MEDIUM)
   analysis   String?      @db.Text
 
-  // 归属维度（一期平铺冗余 String，二期 knowledgePoint 升多对多）
+  // 归属维度（一期平铺冗余 String，二期 knowledgePoint 升多对多；unit 与 chapter 同步）
   textbook       String?
   unit           String?
+  chapterId      Int?
+  chapter        CourseChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   knowledgePoint String?
 
   // 导入 / 运维字段
@@ -241,6 +262,7 @@ model Question {
   @@index([type])
   @@index([difficulty])
   @@index([importBatchId])
+  @@index([chapterId])
 }
 
 // ===== 以下为二期预留，一期先建表避免后续迁移 =====

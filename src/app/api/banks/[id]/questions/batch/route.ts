@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { DIFFICULTIES } from "@/lib/question";
+import { resolveChapterForBank } from "@/lib/course-chapters";
 
 const batchSchema = z.discriminatedUnion("action", [
   z.object({
@@ -35,37 +36,52 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const parsed = batchSchema.safeParse(body);
   if (!parsed.success) return fail("VALIDATION", "参数校验失败", parsed.error.flatten());
 
-  const ids = [...new Set(parsed.data.questionIds)];
+  const payload = parsed.data;
+  const ids = [...new Set(payload.questionIds)];
 
-  if (parsed.data.action === "delete") {
+  if (payload.action === "delete") {
     const res = await prisma.question.deleteMany({
       where: { bankId, id: { in: ids } },
     });
     return ok({ action: "delete", affected: res.count });
   }
 
-  const updateData: {
-    unit?: string | null;
-    knowledgePoint?: string | null;
-    difficulty?: "EASY" | "MEDIUM" | "HARD";
-  } = {};
-  if (parsed.data.unit !== undefined) {
-    updateData.unit = parsed.data.unit ? parsed.data.unit : null;
-  }
-  if (parsed.data.knowledgePoint !== undefined) {
-    updateData.knowledgePoint = parsed.data.knowledgePoint ? parsed.data.knowledgePoint : null;
-  }
-  if (parsed.data.difficulty !== undefined) {
-    updateData.difficulty = parsed.data.difficulty;
-  }
+  const hasUnit = payload.unit !== undefined;
+  const hasKp = payload.knowledgePoint !== undefined;
+  const hasDiff = payload.difficulty !== undefined;
 
-  if (Object.keys(updateData).length === 0) {
+  if (!hasUnit && !hasKp && !hasDiff) {
     return fail("VALIDATION", "请至少指定一项需要修改的维度或难度");
   }
 
-  const res = await prisma.question.updateMany({
-    where: { bankId, id: { in: ids } },
-    data: updateData,
+  const res = await prisma.$transaction(async (tx) => {
+    const updateData: {
+      unit?: string | null;
+      chapterId?: number | null;
+      knowledgePoint?: string | null;
+      difficulty?: "EASY" | "MEDIUM" | "HARD";
+    } = {};
+
+    if (hasUnit) {
+      const resolved = await resolveChapterForBank(tx, {
+        subjectId: bank.subjectId,
+        unitRaw: payload.unit,
+        createdBy: g.userId,
+      });
+      updateData.unit = resolved.unit;
+      updateData.chapterId = resolved.chapterId;
+    }
+    if (hasKp) {
+      updateData.knowledgePoint = payload.knowledgePoint ? payload.knowledgePoint : null;
+    }
+    if (hasDiff) {
+      updateData.difficulty = payload.difficulty;
+    }
+
+    return tx.question.updateMany({
+      where: { bankId, id: { in: ids } },
+      data: updateData,
+    });
   });
   return ok({ action: "updateMeta", affected: res.count });
 }

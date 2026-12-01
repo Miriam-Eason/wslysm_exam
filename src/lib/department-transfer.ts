@@ -1,5 +1,6 @@
 // 教师所属系部变更与资源随迁统一事务服务（服务端专用）
 import type { Prisma } from "@prisma/client";
+import { syncBankQuestionsChaptersToSubject } from "@/lib/course-chapters";
 import { normalizeSubjectName, subjectColorForName } from "@/lib/teacher-access";
 
 export type TransferTeachersDepartmentParams = {
@@ -168,6 +169,11 @@ export async function transferTeachersDepartment(
             tx.selfPracticeLog.updateMany({
               where: { bankId: b.id },
               data: { subjectId: nextSubjectId },
+            }),
+            syncBankQuestionsChaptersToSubject(tx, {
+              bankId: b.id,
+              targetSubjectId: nextSubjectId,
+              operatorId,
             }),
           ]);
         }

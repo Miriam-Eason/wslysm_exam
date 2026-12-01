@@ -21,13 +21,6 @@ const TYPE_LABEL: Record<QType, string> = {
 
 const BLANK_RE = /_{4}|\{\{[\d]+\}\}/g;
 
-interface OpenBankInfo {
-  id: number;
-  name: string;
-  questionCount: number;
-  teacherName: string;
-}
-
 interface SubjectExamsPayload {
   subject: {
     key: string;
@@ -38,14 +31,13 @@ interface SubjectExamsPayload {
   counts: { all: number; exam: number; practice: number };
   todo: StudentExamItem[];
   history: StudentExamItem[];
-  practiceBanks: OpenBankInfo[];
   hasSelfPractice: boolean;
-  practiceBankCount: number;
   practiceQuestionCount: number;
 }
 
 interface ChapterItem {
   unitKey: string;
+  chapterId: number | null;
   label: string;
   total: number;
   matched: number;
@@ -56,8 +48,6 @@ interface ChapterItem {
 }
 
 interface ChaptersPayload {
-  openBanks: OpenBankInfo[];
-  bankId: string;
   range: PracticeRange;
   totalQuestions: number;
   masteredCount: number;
@@ -70,13 +60,12 @@ interface ChaptersPayload {
 
 interface PracticeQuestion {
   id: number;
-  bankId: number;
-  bankName: string;
   type: QType;
   stem: string;
   options: { key: string; text: string }[] | null;
   blankCount?: number;
   difficulty: string;
+  chapterId: number | null;
   unit: string | null;
   knowledgePoint: string | null;
   progress: {
@@ -142,9 +131,8 @@ export function SubjectDetailClient({
   const [historyExpanded, setHistoryExpanded] = useState(false);
 
   // 自主刷题章节列表状态
-  const [practiceBankId, setPracticeBankId] = useState<string>("all");
   const [practiceRange, setPracticeRange] = useState<PracticeRange>("all");
-  const [chaptersLoading, setChaptersLoading] = useState(false);
+  const [chaptersLoading, setChaptersLoading] = useState(initialTab === "practice");
   const [chaptersData, setChaptersData] = useState<ChaptersPayload | null>(null);
 
   // 自主刷题作答会话状态
@@ -186,7 +174,6 @@ export function SubjectDetailClient({
     let active = true;
     const params = new URLSearchParams({
       subjectId: subjectKey,
-      bankId: practiceBankId,
       range: practiceRange,
     });
     fetch(`/api/student/self-practice/chapters?${params.toString()}`)
@@ -208,7 +195,7 @@ export function SubjectDetailClient({
     return () => {
       active = false;
     };
-  }, [mainTab, practiceView, subjectKey, practiceBankId, practiceRange]);
+  }, [mainTab, practiceView, subjectKey, practiceRange]);
 
   const startSession = useCallback(
     async (chapterKey: string) => {
@@ -217,7 +204,6 @@ export function SubjectDetailClient({
       try {
         const params = new URLSearchParams({
           subjectId: subjectKey,
-          bankId: practiceBankId,
           chapter: chapterKey,
           range: practiceRange,
         });
@@ -243,7 +229,7 @@ export function SubjectDetailClient({
         setSessionLoading(false);
       }
     },
-    [subjectKey, practiceBankId, practiceRange],
+    [subjectKey, practiceRange],
   );
 
   const filteredTodo = useMemo(() => {
@@ -517,7 +503,7 @@ export function SubjectDetailClient({
           /* ── Tab 1: 考试与练习 ── */
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2.5">
-              <div className="flex gap-1.5">
+              <div className="flex flex-wrap gap-1.5">
                 {(
                   [
                     { key: "all", label: `全部 (${subjectData.counts.all})` },
@@ -625,10 +611,10 @@ export function SubjectDetailClient({
             }}
           >
             <p className="text-[16px] font-semibold text-on-surface">
-              暂未开放自主刷题题库
+              暂未开放自主刷题
             </p>
             <p className="text-[13px] text-secondary">
-              当任课教师为本科目题库开启「自主刷题」后，即可在此按章节自由练习并即时看解析。
+              当任课教师为本科目开启「自主刷题」后，即可在此按章节自由练习并即时看解析。
             </p>
           </div>
         ) : practiceView === "chapters" ? (
@@ -707,56 +693,71 @@ export function SubjectDetailClient({
                 </div>
               )}
 
-              {/* 题库与练习范围选择 */}
-              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-secondary">
-                    题库来源
-                  </label>
-                  <select
-                    value={practiceBankId}
-                    onChange={(e) => {
-                      setChaptersLoading(true);
-                      setPracticeBankId(e.target.value);
-                    }}
-                    className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[13px] text-on-surface outline-none focus:border-primary"
-                  >
-                    <option value="all">
-                      全部开放题库（{subjectData.practiceBankCount} 个）
-                    </option>
-                    {subjectData.practiceBanks.map((b) => (
-                      <option key={b.id} value={String(b.id)}>
-                        {b.name}（{b.questionCount} 题）
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11.5px] font-medium text-secondary">
+              {/* 刷题范围分段选择 */}
+              <div className="mt-4">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-[11.5px] font-medium text-secondary">
                     刷题范围
-                  </label>
-                  <select
-                    value={practiceRange}
-                    onChange={(e) => {
-                      setChaptersLoading(true);
-                      setPracticeRange(e.target.value as PracticeRange);
-                    }}
-                    className="w-full rounded-xl border border-black/10 bg-white px-3 py-2 text-[13px] text-on-surface outline-none focus:border-primary"
-                  >
-                    <option value="all">
-                      全部题目
-                      {chaptersData ? `（${chaptersData.totalQuestions}）` : ""}
-                    </option>
-                    <option value="unseen">
-                      仅未做题
-                      {chaptersData ? `（${chaptersData.unseenCount}）` : ""}
-                    </option>
-                    <option value="wrong">
-                      仅历史做错
-                      {chaptersData ? `（${chaptersData.wrongCount}）` : ""}
-                    </option>
-                  </select>
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="刷题范围"
+                  className="grid grid-cols-3 gap-1 rounded-2xl bg-surface-container/85 p-1"
+                >
+                  {(
+                    [
+                      {
+                        key: "all",
+                        label: "全部题目",
+                        count: chaptersData?.totalQuestions,
+                      },
+                      {
+                        key: "unseen",
+                        label: "仅未做题",
+                        count: chaptersData?.unseenCount,
+                      },
+                      {
+                        key: "wrong",
+                        label: "仅历史做错",
+                        count: chaptersData?.wrongCount,
+                      },
+                    ] as const
+                  ).map((item) => {
+                    const active = practiceRange === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (practiceRange === item.key) return;
+                          setChaptersLoading(true);
+                          setPracticeRange(item.key);
+                        }}
+                        className="flex min-h-[44px] min-w-0 flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center transition active:scale-[0.98]"
+                        style={{
+                          background: active ? "#ffffff" : "transparent",
+                          color: active ? "#0058bc" : "#575f66",
+                          boxShadow: active
+                            ? "0 1px 4px rgba(0, 88, 188, 0.12)"
+                            : "none",
+                        }}
+                      >
+                        <span className="w-full truncate text-[12.5px] font-semibold leading-tight">
+                          {item.label}
+                        </span>
+                        <span
+                          className="mt-0.5 text-[11px] font-medium tabular-nums leading-tight"
+                          style={{
+                            color: active ? "#007aff" : "#717786",
+                          }}
+                        >
+                          {item.count !== undefined ? `${item.count} 题` : "—"}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -861,14 +862,15 @@ export function SubjectDetailClient({
                 <button
                   type="button"
                   onClick={() => setPracticeView("chapters")}
-                  className="flex-shrink-0 rounded-xl bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-on-surface shadow-xs transition active:scale-95"
+                  className="min-h-[40px] flex-shrink-0 rounded-xl bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-on-surface shadow-xs transition active:scale-95"
                 >
                   ← 章节
                 </button>
                 <select
                   value={selectedChapter}
                   onChange={(e) => startSession(e.target.value)}
-                  className="min-w-0 flex-1 rounded-xl border border-white/80 bg-white/85 px-2.5 py-1.5 text-[12.5px] font-medium text-on-surface outline-none"
+                  aria-label="切换章节"
+                  className="min-h-[40px] min-w-0 flex-1 truncate rounded-xl border border-white/80 bg-white/85 px-2.5 py-1.5 text-[12.5px] font-medium text-on-surface outline-none"
                 >
                   <option value="all">全部章节</option>
                   {chaptersData?.chapters.map((ch) => (
@@ -1018,7 +1020,7 @@ export function SubjectDetailClient({
             type="button"
             disabled={practiceIdx === 0}
             onClick={() => setPracticeIdx((i) => Math.max(0, i - 1))}
-            className="rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-on-surface transition hover:bg-black/5 disabled:opacity-35"
+            className="min-h-[44px] rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-on-surface transition hover:bg-black/5 disabled:opacity-35"
           >
             上一题
           </button>
@@ -1026,7 +1028,7 @@ export function SubjectDetailClient({
           <button
             type="button"
             onClick={() => setShowGrid(true)}
-            className="rounded-2xl bg-primary/10 px-4 py-2 text-[13.5px] font-semibold text-primary transition active:scale-95"
+            className="min-h-[44px] rounded-2xl bg-primary/10 px-4 py-2 text-[13.5px] font-semibold text-primary transition active:scale-95"
           >
             题卡 {practiceIdx + 1}/{sessionQuestions.length}
           </button>
@@ -1039,7 +1041,7 @@ export function SubjectDetailClient({
                 Math.min(sessionQuestions.length - 1, i + 1),
               )
             }
-            className="rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-on-surface transition hover:bg-black/5 disabled:opacity-35"
+            className="min-h-[44px] rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-on-surface transition hover:bg-black/5 disabled:opacity-35"
           >
             下一题
           </button>
@@ -1093,14 +1095,19 @@ function PracticeQuestionCard({
       {/* 头部标签与标记按钮 */}
       <div className="mb-3.5 flex flex-wrap items-center gap-1.5">
         <span
-          className="rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
+          className="flex-shrink-0 rounded-full px-2.5 py-0.5 text-[11.5px] font-semibold"
           style={{ background: "rgba(0,122,255,0.1)", color: "#0058bc" }}
         >
           {TYPE_LABEL[q.type]}
         </span>
-        {(q.unit || q.knowledgePoint) && (
-          <span className="rounded-full bg-surface-container px-2.5 py-0.5 text-[11.5px] text-secondary">
-            {[q.unit, q.knowledgePoint].filter(Boolean).join(" · ")}
+        {q.unit && (
+          <span className="max-w-full truncate rounded-full bg-surface-container px-2.5 py-0.5 text-[11.5px] text-secondary">
+            {q.unit}
+          </span>
+        )}
+        {q.knowledgePoint && (
+          <span className="max-w-full truncate rounded-full bg-surface-container px-2.5 py-0.5 text-[11.5px] text-secondary">
+            {q.knowledgePoint}
           </span>
         )}
         {!revealed && q.progress.lastResult === true && (
@@ -1146,7 +1153,7 @@ function PracticeQuestionCard({
         />
       ) : (
         <>
-          <p className="mb-4 whitespace-pre-wrap text-[16px] leading-relaxed text-on-surface">
+          <p className="mb-4 break-words whitespace-pre-wrap text-[16px] leading-relaxed text-on-surface">
             {q.stem}
           </p>
 
@@ -1257,7 +1264,7 @@ function PracticeQuestionCard({
                     >
                       {q.type === "MULTIPLE_CHOICE" && active ? "✓" : opt.key}
                     </span>
-                    <span className="flex-1 text-[14.5px] leading-relaxed text-on-surface">
+                    <span className="min-w-0 flex-1 break-words text-[14.5px] leading-relaxed text-on-surface">
                       {opt.text}
                     </span>
                   </button>
@@ -1290,15 +1297,14 @@ function PracticeQuestionCard({
         </div>
       )}
 
-      {/* 来源题库脚注 + 操作按钮 */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11.5px] text-secondary">来自：{q.bankName}</span>
+      {/* 操作按钮 */}
+      <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
         {!revealed ? (
           <button
             type="button"
             disabled={!canSubmit}
             onClick={onSubmit}
-            className="rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-white transition active:scale-95 disabled:opacity-45"
+            className="min-h-[40px] rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-white transition active:scale-95 disabled:opacity-45"
             style={{
               background: "linear-gradient(135deg, #007aff 0%, #0058bc 100%)",
             }}
@@ -1306,11 +1312,11 @@ function PracticeQuestionCard({
             {submitting ? "判分中…" : "提交本题并看解析"}
           </button>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onRetry}
-              className="rounded-xl px-3 py-1.5 text-[12.5px] font-medium text-primary hover:bg-primary/5"
+              className="min-h-[36px] rounded-xl px-3 py-1.5 text-[12.5px] font-medium text-primary hover:bg-primary/5"
             >
               再练一次
             </button>
@@ -1318,7 +1324,7 @@ function PracticeQuestionCard({
               <button
                 type="button"
                 onClick={onFinish}
-                className="rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-white transition active:scale-95"
+                className="min-h-[40px] rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-white transition active:scale-95"
                 style={{
                   background: "linear-gradient(135deg, #007aff 0%, #0058bc 100%)",
                 }}
@@ -1359,7 +1365,7 @@ function FillBlankPracticeBody({
   if (inlineCount === 0) {
     return (
       <div className="mb-2 flex flex-col gap-3">
-        <p className="whitespace-pre-wrap text-[16px] leading-relaxed text-on-surface">
+        <p className="break-words whitespace-pre-wrap text-[16px] leading-relaxed text-on-surface">
           {q.stem}
         </p>
         <div className="flex flex-col gap-2">
@@ -1380,7 +1386,7 @@ function FillBlankPracticeBody({
   }
 
   return (
-    <div className="mb-2 text-[16px] leading-[2.1] text-on-surface">
+    <div className="mb-2 break-words text-[16px] leading-[2.1] text-on-surface">
       {parts.map((part, i) => (
         <Fragment key={i}>
           <span>{part}</span>
@@ -1391,7 +1397,7 @@ function FillBlankPracticeBody({
               value={vals[i] ?? ""}
               onChange={(e) => updateAt(i, e.target.value)}
               placeholder={`空${i + 1}`}
-              className="mx-1 inline-block w-28 border-b-2 border-primary/60 bg-primary/5 px-2 py-0.5 text-center text-[14.5px] font-medium text-on-surface outline-none focus:border-primary disabled:opacity-70"
+              className="mx-1 inline-block w-28 max-w-full border-b-2 border-primary/60 bg-primary/5 px-2 py-0.5 text-center text-[14.5px] font-medium text-on-surface outline-none focus:border-primary disabled:opacity-70"
             />
           )}
         </Fragment>

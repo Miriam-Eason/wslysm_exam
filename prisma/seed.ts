@@ -65,6 +65,7 @@ async function main() {
   await prisma.question.deleteMany();
   await prisma.knowledgePoint.deleteMany();
   await prisma.questionBank.deleteMany();
+  await prisma.courseChapter.deleteMany();
   await prisma.subject.deleteMany();
   await prisma.enrollment.deleteMany();
   await prisma.classTeacher.deleteMany();
@@ -107,13 +108,29 @@ async function main() {
     },
   });
 
-  // ---------- 科目字典 ----------
+  // ---------- 科目字典与课程章节 ----------
   const subjectGeneral = await prisma.subject.create({
     data: {
       departmentId: defaultDept.id,
       name: "综合",
       color: "#0065c9",
       sortOrder: 1,
+      createdBy: teacher1.id,
+    },
+  });
+  const ch1 = await prisma.courseChapter.create({
+    data: {
+      subjectId: subjectGeneral.id,
+      name: "第1章 历史与人文",
+      sortOrder: 10,
+      createdBy: teacher1.id,
+    },
+  });
+  const ch2 = await prisma.courseChapter.create({
+    data: {
+      subjectId: subjectGeneral.id,
+      name: "第2章 地理与常识",
+      sortOrder: 20,
       createdBy: teacher1.id,
     },
   });
@@ -260,17 +277,22 @@ async function main() {
   ];
 
   await prisma.question.createMany({
-    data: questions.map((q) => ({
-      bankId: bank1.id,
-      type: q.type,
-      stem: q.stem,
-      options: q.options ?? Prisma.JsonNull,
-      answer: q.answer,
-      difficulty: q.difficulty,
-      analysis: q.analysis ?? null,
-      contentHash: contentHash(q.type, q.stem, q.answer),
-      importBatchId: "seed-batch-001",
-    })),
+    data: questions.map((q, idx) => {
+      const chapter = idx < 2 ? ch1 : ch2;
+      return {
+        bankId: bank1.id,
+        chapterId: chapter.id,
+        unit: chapter.name,
+        type: q.type,
+        stem: q.stem,
+        options: q.options ?? Prisma.JsonNull,
+        answer: q.answer,
+        difficulty: q.difficulty,
+        analysis: q.analysis ?? null,
+        contentHash: contentHash(q.type, q.stem, q.answer),
+        importBatchId: "seed-batch-001",
+      };
+    }),
   });
   const bank1Questions = await prisma.question.findMany({ where: { bankId: bank1.id }, orderBy: { id: "asc" } });
 

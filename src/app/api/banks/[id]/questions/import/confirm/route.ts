@@ -7,6 +7,7 @@ import { buildQuestionData } from "@/lib/question-data";
 import { analyzeQuestionImportBatch } from "@/lib/import/question-import";
 import { readImportRequest } from "@/lib/import/question-import-request";
 import { InvalidQuestionIdentityError, loadQuestionIdentities, lockQuestionBank } from "@/lib/question-duplicates";
+import { ensureCourseChapters, normalizeChapterName } from "@/lib/course-chapters";
 
 type FileResult = {
   index: number; name: string; status: "completed" | "failed" | "not_processed";
@@ -45,18 +46,38 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     try {
       const written = await prisma.$transaction(async tx => {
         await lockQuestionBank(tx, bankId);
-        const currentBank = await tx.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true } });
+        const currentBank = await tx.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true, subjectId: true } });
         if (!currentBank || currentBank.createdBy !== g.userId) throw new Error("题库不存在或无权操作");
         // Another page can change the bank after preview or between files.
         const latest = analyzeQuestionImportBatch([{ index: file.index, name: file.name, rows: file.importable }], await loadQuestionIdentities(tx, bankId));
         const pending = latest.files[0];
+        const chapterMap =
+          currentBank.subjectId !== null && pending.importable.length > 0
+            ? await ensureCourseChapters(tx, {
+                subjectId: currentBank.subjectId,
+                names: pending.importable.map((q) => q.input.unit),
+                createdBy: g.userId,
+              })
+            : new Map<string, { id: number; name: string }>();
         let created = 0;
         const importBatchId = randomUUID();
         for (let i = 0; i < pending.importable.length; i += 200) {
           const batch = pending.importable.slice(i, i + 200);
           // MySQL INSERT IGNORE can hide non-duplicate data errors. The bank lock
           // serializes supported writers, so any write error must roll back the file.
-          const result = await tx.question.createMany({ data: batch.map(q => ({ bankId, importBatchId, ...buildQuestionData(q.input) })) });
+          const result = await tx.question.createMany({
+            data: batch.map((q) => {
+              const normUnit = normalizeChapterName(q.input.unit);
+              const ch = normUnit ? chapterMap.get(normUnit) : undefined;
+              return {
+                bankId,
+                importBatchId,
+                ...buildQuestionData(q.input),
+                unit: ch?.name ?? normUnit,
+                chapterId: ch?.id ?? null,
+              };
+            }),
+          });
           created += result.count;
         }
         return { created, duplicates: pending.summary.duplicates, conflicts: pending.summary.conflicts, issues: pending.issues };

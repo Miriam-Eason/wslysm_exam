@@ -7,7 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { QuestionList } from "@/components/teacher/banks/question-list";
 import type { EditableQuestion } from "@/components/teacher/banks/question-form-dialog";
 import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff, type QuestionOption } from "@/lib/question";
-import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
+import { canReadBank, getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
 import { Badge } from "@/components/ui/badge";
 
 const PAGE_SIZE = 20;
@@ -38,7 +39,7 @@ export default async function BankDetailPage({
     where: { id: bankId },
     include: {
       teacher: { select: { name: true } },
-      subjectRef: { select: { name: true } },
+      subjectRef: { select: { name: true, color: true } },
     },
   });
   if (!bank || !canReadBank(teacher, bank)) notFound();
@@ -87,7 +88,7 @@ export default async function BankDetailPage({
     ...(andClauses.length > 0 ? { AND: andClauses } : {}),
   };
 
-  const [total, allBankTotal, rows, unitRows, kpRows, savedRecord] = await Promise.all([
+  const [total, allBankTotal, rows, unitRows, kpRows, savedRecord, courseChapters] = await Promise.all([
     prisma.question.count({ where }),
     prisma.question.count({ where: { bankId } }),
     prisma.question.findMany({
@@ -115,9 +116,24 @@ export default async function BankDetailPage({
       : prisma.teacherSavedBank.findUnique({
           where: { teacherId_bankId: { teacherId: teacher.id, bankId } },
         }),
+    bank.subjectId !== null
+      ? prisma.courseChapter.findMany({
+          where: { subjectId: bank.subjectId },
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: { id: true, name: true, sortOrder: true },
+        })
+      : Promise.resolve([]),
   ]);
 
-  const toBuckets = (list: { val: string | null; count: number }[]) => {
+  const chapterOrderMap = new Map<string, number>();
+  courseChapters.forEach((ch, idx) => {
+    chapterOrderMap.set(ch.name, idx);
+  });
+
+  const toBuckets = (
+    list: { val: string | null; count: number }[],
+    unitOrderMap?: Map<string, number>,
+  ) => {
     const map = new Map<string, number>();
     for (const r of list) {
       const k = (r.val ?? "").trim();
@@ -126,6 +142,11 @@ export default async function BankDetailPage({
     return [...map.entries()]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => {
+        if (unitOrderMap) {
+          const ka = normalizeChapterName(a.value) ?? "";
+          const kb = normalizeChapterName(b.value) ?? "";
+          return compareUnitValues(ka, kb, unitOrderMap);
+        }
         if (a.value === "") return 1;
         if (b.value === "") return -1;
         return a.value.localeCompare(b.value, "zh-CN");
@@ -191,8 +212,17 @@ export default async function BankDetailPage({
         isOwner={isOwner}
         initialSaved={Boolean(savedRecord)}
         ownerName={bank.teacher.name}
+        bankSubjectId={bank.subjectId}
+        bankSubjectName={subjectName}
+        bankSubjectColor={
+          bank.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null)
+        }
+        courseChapters={courseChapters.map((ch) => ({ id: ch.id, name: ch.name }))}
         questions={questions}
-        units={toBuckets(unitRows.map((r) => ({ val: r.unit, count: r._count._all })))}
+        units={toBuckets(
+          unitRows.map((r) => ({ val: r.unit, count: r._count._all })),
+          chapterOrderMap,
+        )}
         knowledgePoints={toBuckets(
           kpRows.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
         )}

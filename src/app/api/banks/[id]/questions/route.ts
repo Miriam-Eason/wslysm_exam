@@ -15,6 +15,11 @@ import {
 } from "@/lib/question-duplicates";
 import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff } from "@/lib/question";
 import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import {
+  compareUnitValues,
+  normalizeChapterName,
+  resolveChapterForBank,
+} from "@/lib/course-chapters";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
@@ -80,7 +85,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     ...(andClauses.length > 0 ? { AND: andClauses } : {}),
   };
 
-  const [total, items, unitGroups, kpGroups, savedRecord] = await Promise.all([
+  const [total, items, unitGroups, kpGroups, savedRecord, subjectChapters] = await Promise.all([
     prisma.question.count({ where }),
     prisma.question.findMany({
       where,
@@ -97,6 +102,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         analysis: true,
         textbook: true,
         unit: true,
+        chapterId: true,
         knowledgePoint: true,
       },
     }),
@@ -107,9 +113,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       : prisma.teacherSavedBank.findUnique({
           where: { teacherId_bankId: { teacherId: teacher.id, bankId } },
         }),
+    bank.subjectId !== null
+      ? prisma.courseChapter.findMany({
+          where: { subjectId: bank.subjectId },
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: { name: true },
+        })
+      : Promise.resolve([]),
   ]);
 
-  const toFacetList = (rows: { val: string | null; count: number }[]) => {
+  const chapterOrderMap = new Map<string, number>();
+  subjectChapters.forEach((ch, idx) => {
+    chapterOrderMap.set(ch.name, idx);
+  });
+
+  const toFacetList = (
+    rows: { val: string | null; count: number }[],
+    unitOrderMap?: Map<string, number>,
+  ) => {
     const map = new Map<string, number>();
     for (const r of rows) {
       const k = (r.val ?? "").trim();
@@ -118,6 +139,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     return [...map.entries()]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => {
+        if (unitOrderMap) {
+          const ka = normalizeChapterName(a.value) ?? "";
+          const kb = normalizeChapterName(b.value) ?? "";
+          return compareUnitValues(ka, kb, unitOrderMap);
+        }
         if (a.value === "") return 1;
         if (b.value === "") return -1;
         return a.value.localeCompare(b.value, "zh-CN");
@@ -130,7 +156,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     pageSize,
     total,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
-    units: toFacetList(unitGroups.map((r) => ({ val: r.unit, count: r._count._all }))),
+    units: toFacetList(
+      unitGroups.map((r) => ({ val: r.unit, count: r._count._all })),
+      chapterOrderMap,
+    ),
     knowledgePoints: toFacetList(
       kpGroups.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
     ),
@@ -166,14 +195,27 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const result = await prisma.$transaction(async (tx) => {
       await lockQuestionBank(tx, bankId);
-      const currentBank = await tx.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true } });
+      const currentBank = await tx.questionBank.findUnique({
+        where: { id: bankId },
+        select: { createdBy: true, subjectId: true },
+      });
       if (!currentBank) return { error: "missing" } as const;
       if (currentBank.createdBy !== g.userId) return { error: "forbidden" } as const;
       const groups = await loadBankQuestionIdentityGroups(tx, bankId);
       const duplicate = classifyQuestionDuplicate(groups, parsed.data);
       if (duplicate) return { error: duplicate } as const;
+      const resolvedChapter = await resolveChapterForBank(tx, {
+        subjectId: currentBank.subjectId,
+        unitRaw: parsed.data.unit,
+        createdBy: g.userId,
+      });
       const created = await tx.question.create({
-        data: { bankId, ...buildQuestionData(parsed.data) },
+        data: {
+          bankId,
+          ...buildQuestionData(parsed.data),
+          unit: resolvedChapter.unit,
+          chapterId: resolvedChapter.chapterId,
+        },
         select: { id: true },
       });
       return { id: created.id } as const;

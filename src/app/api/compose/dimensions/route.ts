@@ -23,7 +23,11 @@ export async function POST(req: NextRequest) {
   const loaded = await loadReadableBanksQuestions(teacher, parsed.data.bankIds);
   if (!loaded.ok) return fail(loaded.code, loaded.message);
 
-  const dims = aggregateDeduplicatedDimensions(loaded.questions, parsed.data.bankIds);
+  const dims = aggregateDeduplicatedDimensions(
+    loaded.questions,
+    parsed.data.bankIds,
+    loaded.unitOrderMap,
+  );
   return ok({
     banks: loaded.banks,
     ...dims,

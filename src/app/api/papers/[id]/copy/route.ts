@@ -34,7 +34,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         departmentId: teacher.departmentId,
         subjectId: source.departmentId === teacher.departmentId ? source.subjectId : null,
         createdBy: teacher.id,
-        visibility: "DEPARTMENT",
+        visibility: "PRIVATE",
         blueprint:
           source.blueprint !== null ? (source.blueprint as Prisma.InputJsonValue) : Prisma.DbNull,
         copiedFromId: source.id,
@@ -63,5 +63,5 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     return newPaper;
   });
 
-  return ok({ id: copied.id, name: copied.name }, { status: 201 });
+  return ok({ id: copied.id, name: copied.name, visibility: copied.visibility }, { status: 201 });
 }

@@ -209,7 +209,9 @@ export function PaperList({ initialData }: { initialData: PaperPayload }) {
       const res = await fetch(`/api/papers/${p.id}/copy`, { method: "POST" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "复制失败");
-      toast.success(`已复制「${p.name}」为个人试卷副本`);
+      toast.success(
+        `已复制为个人私有副本「${json.data.name ?? p.name}」，可在需要时手动设为系部共享`,
+      );
       setScope("mine");
       setSubjectFilter("all");
       setPage(1);

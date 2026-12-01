@@ -6,6 +6,7 @@ import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { questionInputSchema } from "@/lib/validations/question";
 import { buildQuestionData } from "@/lib/question-data";
+import { resolveChapterForBank } from "@/lib/course-chapters";
 import { classifyQuestionDuplicate, InvalidQuestionIdentityError, loadBankQuestionIdentityGroups, lockQuestionBank, QuestionBankNotFoundError } from "@/lib/question-duplicates";
 
 // 校验题目存在且其题库归属当前教师
@@ -37,18 +38,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       await lockQuestionBank(tx, owned.bankId);
       const question = await tx.question.findUnique({
         where: { id: owned.id },
-        select: { bankId: true, contentHash: true, bank: { select: { createdBy: true } } },
+        select: { bankId: true, contentHash: true, bank: { select: { createdBy: true, subjectId: true } } },
       });
       if (!question || question.bankId !== owned.bankId) return { error: "missing" } as const;
       if (question.bank.createdBy !== g.userId) return { error: "forbidden" } as const;
       const groups = await loadBankQuestionIdentityGroups(tx, owned.bankId, owned.id);
       const duplicate = classifyQuestionDuplicate(groups, parsed.data);
       if (duplicate) return { error: duplicate } as const;
+      const resolvedChapter = await resolveChapterForBank(tx, {
+        subjectId: question.bank.subjectId,
+        unitRaw: parsed.data.unit,
+        createdBy: g.userId,
+      });
       const data = buildQuestionData(parsed.data);
       await tx.question.update({
         where: { id: owned.id },
         // 历史哈希保持原值；新版哈希随身份变化更新。
-        data: { ...data, contentHash: question.contentHash.startsWith("v2:") ? data.contentHash : question.contentHash },
+        data: {
+          ...data,
+          unit: resolvedChapter.unit,
+          chapterId: resolvedChapter.chapterId,
+          contentHash: question.contentHash.startsWith("v2:") ? data.contentHash : question.contentHash,
+        },
       });
       return { id: owned.id } as const;
     });

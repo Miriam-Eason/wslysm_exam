@@ -10,6 +10,7 @@ import {
   getTeacherContext,
   resolveOrCreateSubject,
 } from "@/lib/teacher-access";
+import { syncBankQuestionsChaptersToSubject } from "@/lib/course-chapters";
 
 function parseBankId(idParam: string): number | null {
   const id = Number(idParam);
@@ -121,6 +122,17 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (nextVisibility === "PRIVATE" && existing.visibility !== "PRIVATE") {
       await tx.teacherSavedBank.deleteMany({
         where: { bankId, teacherId: { not: existing.createdBy } },
+      });
+    }
+
+    if (
+      subjectUpdate.subjectId !== undefined &&
+      subjectUpdate.subjectId !== existing.subjectId
+    ) {
+      await syncBankQuestionsChaptersToSubject(tx, {
+        bankId,
+        targetSubjectId: subjectUpdate.subjectId,
+        operatorId: teacher.id,
       });
     }
 

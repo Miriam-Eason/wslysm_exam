@@ -1,19 +1,14 @@
-// GET /api/student/self-practice/chapters — 学生自主刷题章节分布与范围统计
+// GET /api/student/self-practice/chapters — 学生自主刷题章节分布与范围统计（按课程聚合，不暴露题库）
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import { naturalChapterCompare, normalizeChapterName } from "@/lib/course-chapters";
 import {
-  canStudentPracticeBank,
   getStudentPracticeBanks,
   parseSubjectParam,
   UNSET_UNIT_KEY,
 } from "@/lib/student-practice";
-
-function unitToKey(unit: string | null): string {
-  const trimmed = (unit ?? "").trim();
-  return trimmed.length > 0 ? trimmed : UNSET_UNIT_KEY;
-}
 
 export async function GET(req: NextRequest) {
   const g = await requireApiRole("student");
@@ -29,32 +24,16 @@ export async function GET(req: NextRequest) {
   const rangeParam = sp.get("range") ?? "all";
   const range =
     rangeParam === "unseen" || rangeParam === "wrong" ? rangeParam : "all";
-  const bankIdParam = sp.get("bankId") ?? "all";
 
+  // 统一按课程聚合全部开放自主刷题题库（忽略 bankId，不跨库去重）
   const openBanks = await getStudentPracticeBanks(
     studentId,
     parsedSubject.subjectId,
   );
-
-  let targetBankIds: number[];
-  if (bankIdParam !== "all") {
-    if (!/^\d+$/.test(bankIdParam)) {
-      return fail("VALIDATION", "无效的 bankId");
-    }
-    const reqBankId = Number(bankIdParam);
-    const allowed = await canStudentPracticeBank(studentId, reqBankId);
-    if (!allowed || allowed.subjectId !== parsedSubject.subjectId) {
-      return fail("FORBIDDEN", "该题库未开放自主刷题或无权访问");
-    }
-    targetBankIds = [reqBankId];
-  } else {
-    targetBankIds = openBanks.map((b) => b.id);
-  }
+  const targetBankIds = openBanks.map((b) => b.id);
 
   if (targetBankIds.length === 0) {
     return ok({
-      openBanks,
-      bankId: bankIdParam,
       range,
       totalQuestions: 0,
       masteredCount: 0,
@@ -66,10 +45,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [questions, progressRows] = await Promise.all([
+  const [questions, progressRows, courseChapters] = await Promise.all([
     prisma.question.findMany({
       where: { bankId: { in: targetBankIds } },
-      select: { id: true, bankId: true, unit: true },
+      select: { id: true, chapterId: true, unit: true },
     }),
     prisma.studentQuestionProgress.findMany({
       where: {
@@ -84,12 +63,28 @@ export async function GET(req: NextRequest) {
         isFlagged: true,
       },
     }),
+    parsedSubject.subjectId !== null
+      ? prisma.courseChapter.findMany({
+          where: { subjectId: parsedSubject.subjectId },
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: { id: true, name: true, sortOrder: true },
+        })
+      : Promise.resolve([]),
   ]);
+
+  const courseChapterById = new Map<
+    number,
+    { id: number; name: string; orderIdx: number }
+  >();
+  courseChapters.forEach((ch, idx) => {
+    courseChapterById.set(ch.id, { id: ch.id, name: ch.name, orderIdx: idx });
+  });
 
   const progressByQ = new Map(progressRows.map((p) => [p.questionId, p]));
 
   type ChapterBucket = {
     unitKey: string;
+    chapterId: number | null;
     label: string;
     total: number;
     matched: number;
@@ -97,6 +92,8 @@ export async function GET(req: NextRequest) {
     wrong: number;
     unseen: number;
     flagged: number;
+    tier: 0 | 1 | 2;
+    orderIdx: number;
   };
 
   const chapterMap = new Map<string, ChapterBucket>();
@@ -125,18 +122,47 @@ export async function GET(req: NextRequest) {
 
     if (matchesRange) matchedTotal += 1;
 
-    const unitKey = unitToKey(q.unit);
+    let unitKey: string;
+    let chapterId: number | null = null;
+    let label: string;
+    let tier: 0 | 1 | 2;
+    let orderIdx = 0;
+
+    const courseCh =
+      q.chapterId !== null ? courseChapterById.get(q.chapterId) : undefined;
+    if (courseCh) {
+      unitKey = `ch:${courseCh.id}`;
+      chapterId = courseCh.id;
+      label = courseCh.name;
+      tier = 0;
+      orderIdx = courseCh.orderIdx;
+    } else {
+      const normUnit = normalizeChapterName(q.unit);
+      if (normUnit) {
+        unitKey = `unit:${normUnit}`;
+        label = normUnit;
+        tier = 1;
+      } else {
+        unitKey = UNSET_UNIT_KEY;
+        label = "未分章节";
+        tier = 2;
+      }
+    }
+
     let bucket = chapterMap.get(unitKey);
     if (!bucket) {
       bucket = {
         unitKey,
-        label: unitKey === UNSET_UNIT_KEY ? "未分章节" : unitKey,
+        chapterId,
+        label,
         total: 0,
         matched: 0,
         mastered: 0,
         wrong: 0,
         unseen: 0,
         flagged: 0,
+        tier,
+        orderIdx,
       };
       chapterMap.set(unitKey, bucket);
     }
@@ -149,15 +175,26 @@ export async function GET(req: NextRequest) {
     if (isFlagged) bucket.flagged += 1;
   }
 
-  const chapters = Array.from(chapterMap.values()).sort((a, b) => {
-    if (a.unitKey === UNSET_UNIT_KEY && b.unitKey !== UNSET_UNIT_KEY) return 1;
-    if (b.unitKey === UNSET_UNIT_KEY && a.unitKey !== UNSET_UNIT_KEY) return -1;
-    return a.label.localeCompare(b.label, "zh-CN");
-  });
+  const chapters = Array.from(chapterMap.values())
+    .sort((a, b) => {
+      if (a.tier !== b.tier) return a.tier - b.tier;
+      if (a.tier === 0) return a.orderIdx - b.orderIdx;
+      if (a.tier === 1) return naturalChapterCompare(a.label, b.label);
+      return 0;
+    })
+    .map((c) => ({
+      unitKey: c.unitKey,
+      chapterId: c.chapterId,
+      label: c.label,
+      total: c.total,
+      matched: c.matched,
+      mastered: c.mastered,
+      wrong: c.wrong,
+      unseen: c.unseen,
+      flagged: c.flagged,
+    }));
 
   return ok({
-    openBanks,
-    bankId: bankIdParam,
     range,
     totalQuestions: questions.length,
     masteredCount,

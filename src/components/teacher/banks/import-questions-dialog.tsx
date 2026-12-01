@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, FileUp, RefreshCw, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import {
   Dialog, DialogTrigger, DialogContent, DialogHeader, DialogFooter,
   DialogTitle, DialogDescription, DialogClose,
@@ -19,7 +20,8 @@ type Counts = {
 };
 type Issue = { kind: "duplicate" | "fileDup" | "conflict" | "invalid"; sheet: string; rowNo: number; reason: string };
 type PreviewFile = { index: number; name: string; error?: string; summary: Counts; issues: Issue[] };
-type Preview = { files: PreviewFile[]; summary: Counts };
+type ChaptersPreview = { matched: string[]; toCreate: string[] };
+type Preview = { files: PreviewFile[]; summary: Counts; chaptersPreview?: ChaptersPreview };
 type ResultFile = {
   index: number;
   name: string;
@@ -191,8 +193,8 @@ export function ImportQuestionsDialog({ bankId }: { bankId: number }) {
       setOpen(next);
       if (!next) reset();
     }}>
-      <DialogTrigger asChild><Button variant="outline"><Upload className="size-4" />批量导入</Button></DialogTrigger>
-      <DialogContent className="flex max-h-[90vh] max-w-3xl flex-col" onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onPointerDownOutside={(event) => { if (busy) event.preventDefault(); }}>
+      <DialogTrigger asChild><Button variant="outline" size="sm"><Upload className="size-4" />批量导入</Button></DialogTrigger>
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100vw-2rem)] flex-col p-4 sm:max-w-3xl sm:p-6" onEscapeKeyDown={(event) => { if (busy) event.preventDefault(); }} onPointerDownOutside={(event) => { if (busy) event.preventDefault(); }}>
         <DialogHeader>
           <DialogTitle>批量导入题目</DialogTitle>
           <DialogDescription>支持多文件导入，文件小于20MB，题目数量小于10万。</DialogDescription>
@@ -210,6 +212,24 @@ export function ImportQuestionsDialog({ bankId }: { bankId: number }) {
           {message && <p role="alert" className="rounded-lg bg-danger-container px-3 py-2 text-sm text-danger">{message}</p>}
           {overLimit && <p role="alert" className="rounded-lg bg-danger-container px-3 py-2 text-sm text-danger">题目数量超过限制，请移除超限文件后重新预检。</p>}
           {preview && <div className="flex flex-wrap items-center gap-2"><CountsView counts={result ? result.summary : preview.summary} />{hasIssues && <Button type="button" variant="outline" size="sm" onClick={() => downloadIssues(preview, result)}><Download className="size-4" />导出问题明细</Button>}</div>}
+          {preview?.chaptersPreview && (preview.chaptersPreview.matched.length > 0 || preview.chaptersPreview.toCreate.length > 0) && (
+            <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low/50 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2 text-on-surface-variant">
+                <span className="font-medium text-on-surface">课程章节同步</span>
+                <span>匹配大纲 {preview.chaptersPreview.matched.length} 章</span>
+                {preview.chaptersPreview.toCreate.length > 0 && (
+                  <span>自动新建 {preview.chaptersPreview.toCreate.length} 章</span>
+                )}
+              </div>
+              {preview.chaptersPreview.toCreate.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {preview.chaptersPreview.toCreate.map((name) => (
+                    <Badge key={name} variant="primary">+ {name}</Badge>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {files.map((file, index) => {
             const checked = preview?.files[index];
             const completed = result?.files[index];

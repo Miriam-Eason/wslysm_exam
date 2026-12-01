@@ -54,6 +54,7 @@ import {
   type EditableQuestion,
 } from "@/components/teacher/banks/question-form-dialog";
 import { ImportQuestionsDialog } from "@/components/teacher/banks/import-questions-dialog";
+import { CourseChaptersDialog } from "@/components/teacher/banks/course-chapters-dialog";
 import {
   QUESTION_TYPES,
   DIFFICULTIES,
@@ -76,6 +77,10 @@ export function QuestionList({
   isOwner,
   initialSaved,
   ownerName,
+  bankSubjectId,
+  bankSubjectName,
+  bankSubjectColor,
+  courseChapters,
   questions,
   units,
   knowledgePoints,
@@ -89,6 +94,10 @@ export function QuestionList({
   isOwner: boolean;
   initialSaved: boolean;
   ownerName: string;
+  bankSubjectId?: number | null;
+  bankSubjectName?: string | null;
+  bankSubjectColor?: string | null;
+  courseChapters?: { id: number; name: string }[];
   questions: EditableQuestion[];
   units: FacetBucket[];
   knowledgePoints: FacetBucket[];
@@ -188,7 +197,7 @@ export function QuestionList({
       const res = await fetch(`/api/banks/${bankId}/copy`, { method: "POST" });
       const json = await res.json();
       if (!res.ok || !json.ok) throw new Error(json?.error?.message ?? "复制失败");
-      toast.success("已复制为个人副本，正打开…");
+      toast.success("已复制为个人私有副本，可在需要时手动设为系部共享，正打开…");
       router.push(`/teacher/banks/${json.data.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "复制失败");
@@ -275,7 +284,7 @@ export function QuestionList({
   }
 
   const selectCls =
-    "h-9 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15";
+    "h-9 max-w-full min-w-0 rounded-lg border border-outline-variant bg-surface-container-lowest px-3 text-sm text-on-surface outline-none focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15";
 
   return (
     <div className="flex flex-col gap-4">
@@ -308,7 +317,7 @@ export function QuestionList({
               e.preventDefault();
               navigate({ q: queryInput.trim() });
             }}
-            className="flex flex-1 min-w-[240px] max-w-md items-center gap-2"
+            className="flex w-full min-w-0 flex-1 items-center gap-2 sm:w-auto sm:min-w-[240px] sm:max-w-md"
           >
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-on-surface-variant/60" />
@@ -338,46 +347,63 @@ export function QuestionList({
             </Button>
           </form>
 
-          {isOwner && (
+          {(isOwner || (bankSubjectId != null && bankSubjectName)) && (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  try {
-                    const res = await fetch(`/api/banks/${bankId}/questions/template`);
-                    if (!res.ok) {
-                      toast.error("模板下载失败");
-                      return;
-                    }
-                    const blob = await res.blob();
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement("a");
-                    a.href = url;
-                    const cd = res.headers.get("content-disposition") ?? "";
-                    const match = cd.match(/filename\*=UTF-8''(.+)/);
-                    a.download = match ? decodeURIComponent(match[1]) : "题目导入模板.xlsx";
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  } catch {
-                    toast.error("模板下载失败");
-                  }
-                }}
-              >
-                <Download className="size-4" />
-                下载模板
-              </Button>
-              <ImportQuestionsDialog bankId={bankId} />
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditing(null);
-                  setFormOpen(true);
-                }}
-              >
-                <Plus className="size-4" />
-                新建题目
-              </Button>
+              {bankSubjectId != null && bankSubjectName && (
+                <CourseChaptersDialog
+                  subjects={[
+                    {
+                      id: bankSubjectId,
+                      name: bankSubjectName,
+                      color: bankSubjectColor ?? undefined,
+                    },
+                  ]}
+                  defaultSubjectId={bankSubjectId}
+                  onChanged={() => router.refresh()}
+                />
+              )}
+              {isOwner && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        const res = await fetch(`/api/banks/${bankId}/questions/template`);
+                        if (!res.ok) {
+                          toast.error("模板下载失败");
+                          return;
+                        }
+                        const blob = await res.blob();
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement("a");
+                        a.href = url;
+                        const cd = res.headers.get("content-disposition") ?? "";
+                        const match = cd.match(/filename\*=UTF-8''(.+)/);
+                        a.download = match ? decodeURIComponent(match[1]) : "题目导入模板.xlsx";
+                        a.click();
+                        URL.revokeObjectURL(url);
+                      } catch {
+                        toast.error("模板下载失败");
+                      }
+                    }}
+                  >
+                    <Download className="size-4" />
+                    下载模板
+                  </Button>
+                  <ImportQuestionsDialog bankId={bankId} />
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setEditing(null);
+                      setFormOpen(true);
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    新建题目
+                  </Button>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -564,7 +590,7 @@ export function QuestionList({
 
       {/* 底部浮动批量操作栏 */}
       {isOwner && selectedIds.length > 0 && (
-        <div className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-wrap items-center gap-3 rounded-2xl border border-outline-variant bg-surface-container-lowest/95 px-5 py-3 shadow-xl backdrop-blur-md">
+        <div className="fixed bottom-5 left-1/2 z-40 flex w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2.5 rounded-2xl border border-outline-variant bg-surface-container-lowest/95 px-4 py-3 shadow-xl backdrop-blur-md sm:w-auto sm:justify-start sm:gap-3 sm:px-5">
           <span className="text-sm font-medium text-on-surface">
             已选 <strong className="text-primary">{selectedIds.length}</strong> 题
           </span>
@@ -599,6 +625,7 @@ export function QuestionList({
             key={formOpen ? `open-${editing?.id ?? "new"}` : "closed"}
             bankId={bankId}
             question={editing}
+            courseChapters={courseChapters}
             open={formOpen}
             onOpenChange={setFormOpen}
           />
@@ -628,41 +655,56 @@ export function QuestionList({
 
           {/* 批量修改元数据弹窗 */}
           <Dialog open={batchMetaOpen} onOpenChange={setBatchMetaOpen}>
-            <DialogContent>
+            <DialogContent className="max-h-[85dvh] w-[calc(100vw-2rem)] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>批量修改题目维度（{selectedIds.length} 题）</DialogTitle>
                 <DialogDescription>选择保持不变、统一设置新值或清空对应维度。</DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
-                  <Label>教材单元</Label>
-                  <div className="flex gap-2">
+                  <Label>所属章节 / 单元</Label>
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <Select
                       value={batchUnitMode}
                       onChange={(e) => setBatchUnitMode(e.target.value as "keep" | "set" | "clear")}
-                      className="w-36"
+                      className="w-full sm:w-36"
                     >
                       <option value="keep">保持不变</option>
                       <option value="set">统一设为</option>
-                      <option value="clear">清空单元</option>
+                      <option value="clear">清空章节</option>
                     </Select>
                     {batchUnitMode === "set" && (
-                      <Input
-                        value={batchUnitValue}
-                        onChange={(e) => setBatchUnitValue(e.target.value)}
-                        placeholder="输入单元名称"
-                      />
+                      <>
+                        <Input
+                          value={batchUnitValue}
+                          onChange={(e) => setBatchUnitValue(e.target.value)}
+                          list={
+                            courseChapters && courseChapters.length > 0
+                              ? "batch-unit-chapters"
+                              : undefined
+                          }
+                          placeholder="选择或输入章节名称"
+                          maxLength={100}
+                        />
+                        {courseChapters && courseChapters.length > 0 && (
+                          <datalist id="batch-unit-chapters">
+                            {courseChapters.map((ch) => (
+                              <option key={ch.id} value={ch.name} />
+                            ))}
+                          </datalist>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-1.5">
                   <Label>知识点</Label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <Select
                       value={batchKpMode}
                       onChange={(e) => setBatchKpMode(e.target.value as "keep" | "set" | "clear")}
-                      className="w-36"
+                      className="w-full sm:w-36"
                     >
                       <option value="keep">保持不变</option>
                       <option value="set">统一设为</option>
@@ -673,6 +715,7 @@ export function QuestionList({
                         value={batchKpValue}
                         onChange={(e) => setBatchKpValue(e.target.value)}
                         placeholder="输入知识点名称"
+                        maxLength={100}
                       />
                     )}
                   </div>

@@ -28,6 +28,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   if (!canReadBank(teacher, source)) return fail("FORBIDDEN", "无权复制该题库");
 
   const subjectName = source.subjectRef?.name ?? source.subject ?? null;
+  const sameDepartment = source.departmentId === teacher.departmentId;
 
   const copied = await prisma.$transaction(async (tx) => {
     const newBank = await tx.questionBank.create({
@@ -35,10 +36,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         name: `${source.name}（副本）`.slice(0, 80),
         description: source.description,
         subject: subjectName,
-        subjectId: source.departmentId === teacher.departmentId ? source.subjectId : null,
+        subjectId: sameDepartment ? source.subjectId : null,
         departmentId: teacher.departmentId,
         createdBy: teacher.id,
-        visibility: "DEPARTMENT",
+        visibility: "PRIVATE",
         allowSelfPractice: false,
         copiedFromId: source.id,
         copiedFromTeacherName: source.teacher.name,
@@ -57,6 +58,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
           analysis: q.analysis,
           textbook: q.textbook,
           unit: q.unit,
+          chapterId: sameDepartment ? q.chapterId : null,
           knowledgePoint: q.knowledgePoint,
           tags: q.tags,
           score: q.score,
@@ -75,6 +77,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       id: copied.id,
       name: copied.name,
       questionCount: source.questions.length,
+      visibility: copied.visibility,
     },
     { status: 201 },
   );
