@@ -2,8 +2,14 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
+import Link from "next/link";
+import { ArcProvider, type ArcLinkProps } from "@/components/arc/lib/arc-provider";
 import type { ThemePreference } from "@/components/arc/user-menu/user-menu";
 import { ToastStack, ToastStackProvider } from "@/components/arc/toast-stack/toast-stack";
+
+function NextArcLink({ href, ...rest }: ArcLinkProps) {
+  return <Link href={href} {...rest} />;
+}
 
 type DemoAppearanceContextValue = {
   themePreference: ThemePreference;
@@ -77,10 +83,12 @@ export function ArcDemoAppearanceProvider({ children }: { children: ReactNode })
         setThemePreferenceWithTransition,
       }}
     >
-      <ToastStackProvider duration={3200}>
-        <div className="arcDemoRoot">{children}</div>
-        <ToastStack position="bottom-right" label="操作通知" />
-      </ToastStackProvider>
+      <ArcProvider link={NextArcLink}>
+        <ToastStackProvider duration={3200}>
+          <div className="arcDemoRoot">{children}</div>
+          <ToastStack position="bottom-right" label="操作通知" />
+        </ToastStackProvider>
+      </ArcProvider>
     </DemoAppearanceContext.Provider>
   );
 }

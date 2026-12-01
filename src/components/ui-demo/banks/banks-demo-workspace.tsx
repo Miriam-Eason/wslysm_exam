@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -49,6 +49,8 @@ import { Switch } from "@/components/arc/switch/switch";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
+import { demoRoutes } from "@/components/ui-demo/routes";
+import { useMediaMatch } from "@/components/ui-demo/use-media-match";
 import { ArcDemoShell, MobileUserMenuButton } from "./arc-demo-shell";
 import { BankFormContent } from "./bank-form-content";
 import { ChapterPanel } from "./chapter-panel";
@@ -57,21 +59,6 @@ import styles from "./banks-demo-workspace.module.css";
 
 const PAGE_SIZE = 10;
 const RAIL_IDLE_MS = 5000;
-
-function subscribeMedia(query: string, callback: () => void) {
-  if (typeof window === "undefined") return () => {};
-  const mql = window.matchMedia(query);
-  mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
-}
-
-function useMediaMatch(query: string, serverDefault: boolean) {
-  return useSyncExternalStore(
-    (cb) => subscribeMedia(query, cb),
-    () => (typeof window === "undefined" ? serverDefault : window.matchMedia(query).matches),
-    () => serverDefault,
-  );
-}
 
 export function BanksDemoWorkspace({
   userName,
@@ -708,7 +695,7 @@ export function BanksDemoWorkspace({
 
               return (
                 <div key={`${b.origin}-${b.id}`} className={styles.bankRow} role="listitem">
-                  <Link href={`/teacher/banks/${b.id}`} className={styles.bankMain}>
+                  <Link href={demoRoutes.bankDetail(b.id)} className={styles.bankMain}>
                     <div className={styles.bankTitleLine}>
                       {b.isPinned && scope === "mine" && (
                         <Star
@@ -800,7 +787,7 @@ export function BanksDemoWorkspace({
                               id: "preview",
                               label: "预览",
                               icon: <Eye size={14} strokeWidth={1.75} />,
-                              href: `/teacher/banks/${b.id}`,
+                              href: demoRoutes.bankDetail(b.id),
                             },
                           ]}
                           menu={{
@@ -845,7 +832,7 @@ export function BanksDemoWorkspace({
                               id: "preview",
                               label: "预览",
                               icon: <Eye size={14} strokeWidth={1.75} />,
-                              href: `/teacher/banks/${b.id}`,
+                              href: demoRoutes.bankDetail(b.id),
                             },
                           ]}
                           menu={{
@@ -1156,7 +1143,7 @@ export function BanksDemoWorkspace({
                 }}
                 onSelect={(item) => {
                   setMobileSearchOpen(false);
-                  router.push(`/teacher/banks/${item.id}`);
+                  router.push(demoRoutes.bankDetail(item.id));
                 }}
               />
             </div>

@@ -28,23 +28,25 @@ import {
   type UserMenuUser,
 } from "@/components/arc/user-menu/user-menu";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
+import { demoRoutes } from "@/components/ui-demo/routes";
 import { useDemoAppearance } from "./arc-demo-theme";
 import styles from "./arc-demo-shell.module.css";
 
+export type DemoNavKey = "dashboard" | "classes" | "monitor" | "banks" | "papers" | "exams";
+
 type NavItem = {
-  id: string;
+  id: DemoNavKey;
   href: string;
   label: string;
   icon: React.ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean }>;
-  active?: boolean;
 };
 
 const NAV_ITEMS: NavItem[] = [
   { id: "dashboard", href: "/teacher", label: "仪表盘", icon: LayoutDashboard },
   { id: "classes", href: "/teacher/classes", label: "班级管理", icon: Users },
   { id: "monitor", href: "/teacher/monitor", label: "学情监控", icon: Activity },
-  { id: "banks", href: "/ui-demo/banks", label: "题库管理", icon: BookOpen, active: true },
-  { id: "papers", href: "/teacher/papers", label: "试卷管理", icon: FileSpreadsheet },
+  { id: "banks", href: demoRoutes.banks(), label: "题库管理", icon: BookOpen },
+  { id: "papers", href: demoRoutes.papers(), label: "试卷管理", icon: FileSpreadsheet },
   { id: "exams", href: "/teacher/exams", label: "考试管理", icon: FileText },
 ];
 
@@ -77,6 +79,8 @@ export type ArcDemoShellProps = {
   userName: string;
   userUsername: string;
   isAdmin: boolean;
+  activeNav?: DemoNavKey;
+  legacyHref?: string;
   mobileNavOpen: boolean;
   onMobileNavOpenChange: (open: boolean) => void;
   children: React.ReactNode;
@@ -86,6 +90,8 @@ export function ArcDemoShell({
   userName,
   userUsername,
   isAdmin,
+  activeNav = "banks",
+  legacyHref = "/teacher/banks",
   mobileNavOpen,
   onMobileNavOpenChange,
   children,
@@ -173,11 +179,11 @@ export function ArcDemoShell({
       onSelect: openPasswordDialog,
     },
     {
-      label: "返回原版题库页",
+      label: "返回原版页面",
       icon: <ArrowLeft size={16} strokeWidth={1.75} aria-hidden={true} />,
       onSelect: () => {
         onMobileNavOpenChange(false);
-        router.push("/teacher/banks");
+        router.push(legacyHref);
       },
     },
   ];
@@ -204,12 +210,13 @@ export function ArcDemoShell({
           <nav className={styles.navList}>
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
+              const isActive = item.id === activeNav;
               return (
                 <Link
                   key={item.id}
                   href={item.href}
                   className={styles.navLink}
-                  data-active={item.active ? "true" : undefined}
+                  data-active={isActive ? "true" : undefined}
                 >
                   <Icon size={16} strokeWidth={1.75} aria-hidden={true} />
                   <span>{item.label}</span>
@@ -266,6 +273,7 @@ export function ArcDemoShell({
               <nav className={styles.mobileNavGrid} aria-label="功能区快捷切换">
                 {NAV_ITEMS.map((item, idx) => {
                   const Icon = item.icon;
+                  const isActive = item.id === activeNav;
                   return (
                     <motion.div
                       key={item.id}
@@ -296,7 +304,7 @@ export function ArcDemoShell({
                       <Link
                         href={item.href}
                         className={styles.mobileNavPill}
-                        data-active={item.active ? "true" : undefined}
+                        data-active={isActive ? "true" : undefined}
                         onClick={() => onMobileNavOpenChange(false)}
                       >
                         <Icon size={16} strokeWidth={1.75} aria-hidden={true} />
