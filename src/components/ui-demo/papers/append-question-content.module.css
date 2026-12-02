@@ -1,0 +1,78 @@
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+@media (min-width: 540px) {
+  .controls {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+}
+
+.bankSelect {
+  flex: 1;
+  min-width: 0;
+}
+
+.searchWrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.resultsCard {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.resultRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.resultRow + .resultRow {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.resultMain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1;
+  min-width: 0;
+}
+
+.resultMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+.resultStem {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--foreground);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+.skeletonList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

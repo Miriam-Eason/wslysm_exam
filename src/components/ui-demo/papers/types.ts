@@ -1,4 +1,5 @@
 import type { SubjectOption } from "@/components/ui-demo/banks/types";
+import type { QType } from "@/lib/question";
 
 export type PaperSummary = {
   id: number;
@@ -26,4 +27,40 @@ export type PaperPayload = {
   savedPapers: PaperSummary[];
   sharedPapers: PaperSummary[];
   subjects: SubjectOption[];
+};
+
+export type PaperDetailQuestionItem = {
+  clientKey: string;
+  id?: number;
+  questionId?: number;
+  sourceId: number | null;
+  sourceBankId: number | null;
+  sourceBankName: string | null;
+  order: number;
+  score: number;
+  type: QType;
+  stem: string;
+  analysis: string | null;
+};
+
+export type PaperDetailData = {
+  id: number;
+  name: string;
+  description: string | null;
+  subjectId: number | null;
+  subject: string | null;
+  visibility: "PRIVATE" | "DEPARTMENT";
+  isOwner: boolean;
+  isSaved: boolean;
+  ownerName: string;
+  publishedCount: number;
+  blueprintBankIds: number[];
+  questions: PaperDetailQuestionItem[];
+};
+
+export type PaperBankOption = {
+  id: number;
+  name: string;
+  subject: string | null;
+  questionCount: number;
 };

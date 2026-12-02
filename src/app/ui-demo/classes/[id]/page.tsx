@@ -1,0 +1,51 @@
+import { notFound } from "next/navigation";
+import { requireRole } from "@/lib/auth-guard";
+import { loadClassForTeacher } from "@/lib/class-access";
+import { prisma } from "@/lib/prisma";
+import { ClassDetailWorkspace } from "@/components/ui-demo/classes/class-detail-workspace";
+
+export const metadata = {
+  title: "班级名单（UI Demo） · 无锡旅游商贸助考宝",
+};
+
+export default async function UiDemoClassDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const session = await requireRole("teacher");
+  const teacherId = Number(session.user.id);
+
+  const { id } = await params;
+  const classId = Number(id);
+  if (!Number.isInteger(classId) || classId <= 0) notFound();
+
+  const cls = await loadClassForTeacher(classId, teacherId);
+  if (!cls || !cls.teaches) notFound();
+
+  const [enrollments, teacherMeta] = await Promise.all([
+    prisma.enrollment.findMany({
+      where: { classId, student: { deletedAt: null } },
+      orderBy: { student: { studentNo: "asc" } },
+      select: { student: { select: { id: true, studentNo: true, name: true } } },
+    }),
+    prisma.teacher.findUnique({
+      where: { id: teacherId },
+      select: { name: true, username: true, isAdmin: true },
+    }),
+  ]);
+
+  return (
+    <ClassDetailWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      classMeta={{
+        id: cls.id,
+        name: cls.name,
+        isCreator: cls.isCreator,
+      }}
+      students={enrollments.map((e) => e.student)}
+    />
+  );
+}

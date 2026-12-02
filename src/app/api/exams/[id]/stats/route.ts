@@ -23,6 +23,11 @@ export async function GET(
 
   const classParam = req.nextUrl.searchParams.get("classId");
   const classId = classParam ? Number(classParam) : null;
-  const stats = await getExamStats(examId, classId && Number.isInteger(classId) ? classId : null);
+  const wrongOnly = req.nextUrl.searchParams.get("wrongOnly") === "1";
+  const stats = await getExamStats(
+    examId,
+    classId && Number.isInteger(classId) ? classId : null,
+    { wrongOnly },
+  );
   return ok(stats);
 }

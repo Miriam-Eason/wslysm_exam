@@ -3,9 +3,16 @@ export const DEMO_ROUTE_PREFIX = "/ui-demo";
 export const demoRoutes = {
   banks: () => `${DEMO_ROUTE_PREFIX}/banks`,
   bankDetail: (id: number | string) => `${DEMO_ROUTE_PREFIX}/banks/${id}`,
+  classes: () => `${DEMO_ROUTE_PREFIX}/classes`,
+  classDetail: (id: number | string) => `${DEMO_ROUTE_PREFIX}/classes/${id}`,
   papers: () => `${DEMO_ROUTE_PREFIX}/papers`,
   newPaper: () => `${DEMO_ROUTE_PREFIX}/papers/new`,
+  paperDetail: (id: number | string) => `${DEMO_ROUTE_PREFIX}/papers/${id}`,
+  exams: () => `${DEMO_ROUTE_PREFIX}/exams`,
+  examStats: (id: number | string) => `${DEMO_ROUTE_PREFIX}/exams/${id}/stats`,
   // 尚未重构的页面仍指向正式路由，保证无死链
-  paperDetail: (id: number | string) => `/teacher/papers/${id}`,
   publishExam: (paperId: number | string) => `/teacher/exams/new?paperId=${paperId}`,
+  newExam: () => `/teacher/exams/new`,
+  examDetail: (id: number | string) => `/teacher/exams/${id}`,
+  monitorByClass: (classId: number | string) => `/teacher/monitor?classId=${classId}`,
 } as const;

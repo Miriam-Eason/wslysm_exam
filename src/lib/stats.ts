@@ -71,7 +71,11 @@ async function getClassNamesByStudent(examId: number, studentIds: number[]) {
   return map;
 }
 
-export async function getExamStats(examId: number, classId?: number | null): Promise<ExamStats> {
+export async function getExamStats(
+  examId: number,
+  classId?: number | null,
+  options?: { wrongOnly?: boolean },
+): Promise<ExamStats> {
   const [examQuestions, examClasses] = await Promise.all([
     prisma.examQuestion.findMany({
       where: { examId },
@@ -163,7 +167,7 @@ export async function getExamStats(examId: number, classId?: number | null): Pro
     itemsByQuestion.set(it.examQuestionId, list);
   }
 
-  const questionStats: QuestionStat[] = examQuestions.map((q) => {
+  const allQuestionStats: QuestionStat[] = examQuestions.map((q) => {
     const items = itemsByQuestion.get(q.id) ?? [];
     const totalCount = items.length;
     const correctCount = items.filter((i) => i.isCorrect).length;
@@ -191,6 +195,10 @@ export async function getExamStats(examId: number, classId?: number | null): Pro
       optionRates,
     };
   });
+
+  const questionStats = options?.wrongOnly
+    ? allQuestionStats.filter((q) => q.totalCount > 0 && q.correctCount < q.totalCount)
+    : allQuestionStats;
 
   const classNames = await getClassNamesByStudent(examId, enrolled.map((e) => e.studentId));
 
