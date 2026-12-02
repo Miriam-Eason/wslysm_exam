@@ -3,7 +3,16 @@ import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { buildExamStatsWorkbook } from "@/lib/export-stats";
+import { buildExamStatsWorkbook, type ExportSortKey } from "@/lib/export-stats";
+
+const VALID_SORT_KEYS = new Set<ExportSortKey>([
+  "rankSort",
+  "studentNo",
+  "name",
+  "scoreSort",
+  "attemptCount",
+  "submittedLabel",
+]);
 
 export async function GET(
   req: NextRequest,
@@ -17,17 +26,27 @@ export async function GET(
 
   const exam = await prisma.exam.findFirst({
     where: { id: examId, createdBy: g.userId },
-    select: { id: true, name: true },
+    select: { id: true, name: true, type: true },
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
-  const classParam = req.nextUrl.searchParams.get("classId");
+  const sp = req.nextUrl.searchParams;
+  const classParam = sp.get("classId");
   const classId = classParam ? Number(classParam) : null;
+  const sortParam = sp.get("sortBy");
+  const sortBy: ExportSortKey =
+    sortParam && VALID_SORT_KEYS.has(sortParam as ExportSortKey)
+      ? (sortParam as ExportSortKey)
+      : "rankSort";
+  const sortDir = sp.get("sortDir") === "desc" ? "desc" : "asc";
+  const showRank = sp.get("showRank") !== "0";
 
   const wb = await buildExamStatsWorkbook(
     examId,
     exam.name,
     classId && Number.isInteger(classId) ? classId : null,
+    exam.type,
+    { sortBy, sortDir, showRank },
   );
   const buffer = await wb.xlsx.writeBuffer();
   const safeName = exam.name.replace(/[^\w\u4e00-\u9fa5-]/g, "_").slice(0, 60) || "exam_stats";

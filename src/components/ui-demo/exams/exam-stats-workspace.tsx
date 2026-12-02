@@ -12,7 +12,6 @@ import {
   Users,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { BarChart, type BarChartDatum } from "@/components/arc/bar-chart/bar-chart";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
 import { Button } from "@/components/arc/button/button";
@@ -43,6 +42,8 @@ import { demoRoutes } from "@/components/ui-demo/routes";
 import { useMediaMatch } from "@/components/ui-demo/use-media-match";
 import { QUESTION_TYPE_LABELS, type QType } from "@/lib/question";
 import type { ExamStats, QuestionStat, StudentRow } from "@/lib/stats";
+import { ExportPreviewDialog } from "./export-preview-dialog";
+import { ScoreDistributionBoard } from "./score-distribution-board";
 import { StudentAttemptPanel } from "./student-attempt-panel";
 import { formatExamDateTime } from "./types";
 import styles from "./exam-stats-workspace.module.css";
@@ -64,6 +65,35 @@ type StudentTableRow = StudentRow & {
   scoreSort: number;
   submittedLabel: string;
 };
+
+function sortStudentTableRows(list: StudentTableRow[], sort: SortState): StudentTableRow[] {
+  const dir = sort.direction === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    const key = sort.key;
+    if (key === "rankSort") {
+      return (
+        (a.rankSort - b.rankSort) * dir ||
+        a.studentNo.localeCompare(b.studentNo, "en", { numeric: true })
+      );
+    }
+    if (key === "scoreSort") {
+      return (a.scoreSort - b.scoreSort) * dir || a.rankSort - b.rankSort;
+    }
+    if (key === "attemptCount") {
+      return (a.attemptCount - b.attemptCount) * dir || a.rankSort - b.rankSort;
+    }
+    if (key === "studentNo") {
+      return (
+        a.studentNo.localeCompare(b.studentNo, "en", { numeric: true }) * dir ||
+        a.rankSort - b.rankSort
+      );
+    }
+    if (key === "submittedLabel") {
+      return a.submittedLabel.localeCompare(b.submittedLabel) * dir || a.rankSort - b.rankSort;
+    }
+    return a.name.localeCompare(b.name, "zh-CN") * dir || a.rankSort - b.rankSort;
+  });
+}
 
 function fmtScore(n: number) {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
@@ -224,7 +254,7 @@ export function ExamStatsWorkspace({
     initialStats.selectedClassId ? String(initialStats.selectedClassId) : "",
   );
   const [loadingClass, setLoadingClass] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   const [studentFilter, setStudentFilter] = useState<
     "all" | "submitted" | "unsubmitted" | "failed"
@@ -249,7 +279,7 @@ export function ExamStatsWorkspace({
   const lastScrollTopRef = useRef(0);
 
   const anyMobileOverlayOpen =
-    mobileNavOpen || mobileClassSheetOpen || drillStudent !== null;
+    mobileNavOpen || mobileClassSheetOpen || exportDialogOpen || drillStudent !== null;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -307,40 +337,6 @@ export function ExamStatsWorkspace({
     }
   }
 
-  async function handleExport() {
-    setExporting(true);
-    try {
-      const qs = selectedClassId ? `?classId=${selectedClassId}` : "";
-      const res = await fetch(`/api/exams/${exam.id}/stats/export${qs}`);
-      if (!res.ok) throw new Error("导出失败");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      const cd = res.headers.get("content-disposition") ?? "";
-      const m = cd.match(/filename\*=UTF-8''(.+)/);
-      a.download = m ? decodeURIComponent(m[1]) : `${exam.name}_成绩单.xlsx`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast({ type: "success", title: "成绩单已导出（.xlsx）" });
-    } catch (err) {
-      toast({ type: "error", title: err instanceof Error ? err.message : "导出失败" });
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  const barChartData = useMemo<BarChartDatum[]>(
-    () =>
-      stats.scoreBuckets.map((b) => ({
-        key: b.range,
-        label: `${b.range} 分段`,
-        axisLabel: b.range,
-        value: b.count,
-      })),
-    [stats.scoreBuckets],
-  );
-
   const rankedStudents = useMemo<StudentTableRow[]>(() => {
     const submittedOrder = new Map<number, number>();
     stats.students
@@ -359,6 +355,11 @@ export function ExamStatsWorkspace({
     });
   }, [stats.students]);
 
+  const exportRows = useMemo(
+    () => sortStudentTableRows(rankedStudents, studentSort),
+    [rankedStudents, studentSort],
+  );
+
   const filteredStudents = useMemo(() => {
     const q = studentQuery.trim().toLowerCase();
     const list = rankedStudents.filter((s) => {
@@ -375,16 +376,7 @@ export function ExamStatsWorkspace({
       return true;
     });
 
-    const dir = studentSort.direction === "asc" ? 1 : -1;
-    return [...list].sort((a, b) => {
-      const key = studentSort.key;
-      if (key === "rankSort") return (a.rankSort - b.rankSort) * dir;
-      if (key === "scoreSort") return (a.scoreSort - b.scoreSort) * dir;
-      if (key === "attemptCount") return (a.attemptCount - b.attemptCount) * dir;
-      if (key === "studentNo") return a.studentNo.localeCompare(b.studentNo, "en", { numeric: true }) * dir;
-      if (key === "submittedLabel") return a.submittedLabel.localeCompare(b.submittedLabel) * dir;
-      return a.name.localeCompare(b.name, "zh-CN") * dir;
-    });
+    return sortStudentTableRows(list, studentSort);
   }, [rankedStudents, stats.maxScore, studentFilter, studentQuery, studentSort]);
 
   const studentTotalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
@@ -410,12 +402,16 @@ export function ExamStatsWorkspace({
       width: 72,
       render: (_val, row) => <span className={styles.tabularCell}>{row.rankLabel}</span>,
     },
-    {
-      key: "studentNo",
-      label: "学号",
-      sortable: true,
-      render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
-    },
+    ...(isDesktop
+      ? ([
+          {
+            key: "studentNo",
+            label: "学号",
+            sortable: true,
+            render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
+          },
+        ] satisfies DataColumn<StudentTableRow>[])
+      : []),
     {
       key: "name",
       label: "姓名",
@@ -446,36 +442,51 @@ export function ExamStatsWorkspace({
       sortable: true,
       numeric: true,
       width: 96,
+      render: (val) => (
+        <span className={styles.tabularCell}>
+          {isDesktop ? String(val) : `${String(val)}次`}
+        </span>
+      ),
     },
-    {
-      key: "submittedLabel",
-      label: "提交时间",
-      sortable: true,
-      render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
-    },
-    {
-      key: "action",
-      label: "答卷",
-      sortable: false,
-      width: 100,
-      render: (_val, row) =>
-        row.submitted ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={(e) => {
-              e.stopPropagation();
-              setDrillStudent(row);
-            }}
-          >
-            查看答卷
-          </Button>
-        ) : (
-          <span className={styles.mutedCell}>未交卷</span>
-        ),
-    },
+    ...(isDesktop
+      ? ([
+          {
+            key: "submittedLabel",
+            label: "提交时间",
+            sortable: true,
+            render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
+          },
+          {
+            key: "action",
+            label: "答卷",
+            sortable: false,
+            width: 100,
+            render: (_val, row) =>
+              row.submitted ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDrillStudent(row);
+                  }}
+                >
+                  查看答卷
+                </Button>
+              ) : (
+                <span className={styles.mutedCell}>未交卷</span>
+              ),
+          },
+        ] satisfies DataColumn<StudentTableRow>[])
+      : []),
   ];
+
+  const exportScopeLabel = selectedClassId
+    ? (stats.classes.find((c) => String(c.id) === selectedClassId)?.name ?? "指定班级")
+    : stats.classes.length === 1
+      ? stats.classes[0]!.name
+      : "全部参与班级汇总";
 
   const activeScopeName = selectedClassId
     ? `${stats.classes.find((c) => String(c.id) === selectedClassId)?.name ?? ""} 统计`
@@ -526,11 +537,13 @@ export function ExamStatsWorkspace({
       : []),
     {
       id: "export",
-      label: exporting ? "正在导出" : "导出成绩单",
+      label: "导出成绩单",
       icon: <Download size={20} strokeWidth={1.75} aria-hidden={true} />,
       onSelect: () => {
         wakeRail();
-        if (!exporting) void handleExport();
+        setMobileNavOpen(false);
+        setMobileClassSheetOpen(false);
+        setExportDialogOpen(true);
       },
     },
     {
@@ -593,20 +606,7 @@ export function ExamStatsWorkspace({
         />
       ) : (
         <>
-          <section className={styles.chartCard} aria-label="分数段分布">
-            <h2 className={styles.sectionTitle}>分数段分布</h2>
-            <BarChart
-              data={barChartData}
-              label="分数段分布"
-              period="按满分百分比分段，取每人最近一次已提交作答"
-              unit=" 人"
-              categoryLabel="分数段"
-              valueLabel="该段人数"
-              averageLabel="各段平均"
-              showAverage={false}
-              height={180}
-            />
-          </section>
+          <ScoreDistributionBoard stats={stats} onSelectStudent={setDrillStudent} />
 
           <Tabs defaultValue="students">
             <TabsList aria-label="统计维度">
@@ -681,10 +681,16 @@ export function ExamStatsWorkspace({
                       columns={studentColumns}
                       rowKey={(row) => String(row.studentId)}
                       caption={`${exam.name} 学生成绩`}
+                      align="left"
                       defaultSort={{ key: "rankSort", direction: "asc" }}
+                      sort={studentSort}
                       onSortChange={(nextSort) => {
                         setStudentSort(nextSort);
                         setStudentPage(1);
+                      }}
+                      isRowClickable={(row) => row.submitted}
+                      onRowClick={(row) => {
+                        if (row.submitted) setDrillStudent(row);
                       }}
                     />
 
@@ -821,12 +827,10 @@ export function ExamStatsWorkspace({
                 type="button"
                 variant="primary"
                 size="sm"
-                loading={exporting}
-                disabled={exporting}
-                onClick={() => void handleExport()}
+                onClick={() => setExportDialogOpen(true)}
               >
                 <Download size={16} strokeWidth={1.75} aria-hidden={true} />
-                <span>{exporting ? "导出中" : "导出成绩单"}</span>
+                <span>导出成绩单</span>
               </Button>
             </div>
           </div>
@@ -967,6 +971,18 @@ export function ExamStatsWorkspace({
           />
         </div>
       </BottomSheet>
+
+      {/* 成绩单导出预览弹窗 */}
+      <ExportPreviewDialog
+        open={exportDialogOpen}
+        onOpenChange={setExportDialogOpen}
+        exam={exam}
+        stats={stats}
+        selectedClassId={selectedClassId}
+        scopeLabel={exportScopeLabel}
+        rows={exportRows}
+        sortState={studentSort}
+      />
 
       {/* 学生答卷下钻面板 */}
       <StudentAttemptPanel

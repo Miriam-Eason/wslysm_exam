@@ -14,6 +14,11 @@
 .table td { height: 52px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border-subtle); color: var(--foreground); font-weight: 400; vertical-align: middle; overflow-wrap: anywhere; }
 .table tbody tr:last-child td { border-bottom: 0; }
 .table [data-numeric] { text-align: right; font-variant-numeric: tabular-nums; }
+.table[data-align="left"] th[data-numeric],
+.table[data-align="left"] td[data-numeric] { text-align: left; }
+.table[data-align="left"] th[data-numeric] .sortButton { justify-content: flex-start; }
+.table[data-align="left"] th[data-numeric] .sortInner { flex-direction: row; }
+.table tbody tr[data-clickable] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .table[data-selectable] tbody tr { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .table[data-selectable] tbody tr[data-selected] td { --cell-fill: color-mix(in oklab, var(--accent) 8%, var(--cell-base)); }
 .table[data-selectable] [data-primary]:not([data-sortable]), .table[data-selectable] th[data-primary] .sortButton { padding-left: var(--space-2); }
@@ -90,6 +95,7 @@
   .table tbody tr::after { order: 1; flex-basis: 100%; content: ""; }
   .table[data-selectable] tbody tr { padding-left: 44px; }
   .table[data-selectable] tbody tr[data-selected] { --row-fill: color-mix(in oklab, var(--accent) 8%, var(--surface)); }
+  .table tbody tr[data-clickable]:active { --row-fill: color-mix(in oklab, var(--foreground) 5%, var(--surface)); }
   .table tbody tr:last-child { border-bottom: 0; }
   .table td { order: 2; display: block; min-width: 0; height: auto; border: 0; padding: 0; background: transparent; color: var(--text-secondary); font-size: var(--text-xs); text-align: left; }
   .table[data-selectable] td[data-primary]:not([data-sortable]) { padding-left: 0; }

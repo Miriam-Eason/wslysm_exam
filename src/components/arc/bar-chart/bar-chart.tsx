@@ -13,6 +13,7 @@ export interface BarChartDatum {
   /** Short label under the bar, such as "T" or "Sep 14". Leave it out to keep the axis quiet. */
   axisLabel?: string;
   value: number;
+  labelColor?: string;
 }
 
 /** Use a bar chart for one measure across a run of days, weeks, or months, when people compare each period against the rest and against the average. */
@@ -35,6 +36,12 @@ export interface BarChartProps {
   /** Plot height in pixels. */
   height?: number;
   formatValue?: (value: number) => string;
+  /** Controlled active bar key for cross-chart synchronization. */
+  activeKey?: string | null;
+  /** Called when pointer hover or keyboard navigation moves to a bar, or leaves the plot. */
+  onHoverKeyChange?: (key: string | null) => void;
+  /** Called when a bar is clicked or activated with Enter/Space. */
+  onSelectKey?: (key: string) => void;
 }
 
 const { spring, duration, ease, blur, stagger } = motionTokens;
@@ -145,11 +152,11 @@ function TickLabel({ value, scale, height, avoid, format }: { value: number; sca
   </motion.span>;
 }
 
-function AxisLabel({ text, size, shift, place, frame, reduced }: { text: string; size: number; shift: number; place: number; frame: Frame; reduced: boolean }) {
+function AxisLabel({ text, size, shift, place, frame, reduced, color, active }: { text: string; size: number; shift: number; place: number; frame: Frame; reduced: boolean; color?: string; active?: boolean }) {
   const slot = usePlace(place, reduced);
   // Centred under its bar and carried by the zoom. A label at either end keeps the nudge that holds it inside the settled plot.
   const x = useTransform(() => centerOf(frame, slot.get()) - size / 2 + shift);
-  return <motion.span className={styles.axisLabel} style={{ x }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>{text}</motion.span>;
+  return <motion.span className={styles.axisLabel} data-active={active || undefined} style={{ x, color }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>{text}</motion.span>;
 }
 
 /** Axis labels that fit once the range has settled: every label, else every second, third, and so on, counted back from the latest so the newest date always shows and spacing stays even. */
@@ -226,7 +233,7 @@ function useReducedMotionSafe() {
   return !!useReducedMotion() && hydrated;
 }
 
-export function BarChart({ data, label, period, unit = "", averageLabel = "Daily average", valueLabel = "Total", categoryLabel = "Day", showAverage = true, height = 176, formatValue = value => grouped.format(value) }: BarChartProps) {
+export function BarChart({ data, label, period, unit = "", averageLabel = "Daily average", valueLabel = "Total", categoryLabel = "Day", showAverage = true, height = 176, formatValue = value => grouped.format(value), activeKey, onHoverKeyChange, onSelectKey }: BarChartProps) {
   const reduced = useReducedMotionSafe();
   const figure = useRef<HTMLElement>(null);
   const plot = useRef<HTMLDivElement>(null);
@@ -249,7 +256,10 @@ export function BarChart({ data, label, period, unit = "", averageLabel = "Daily
     setActive(null);
   }
   const revealStep = Math.min(stagger.item, .36 / count);
-  const index = active === null ? null : Math.min(active, last);
+  const controlledIdx = activeKey !== undefined ? (activeKey ? data.findIndex(item => item.key === activeKey) : -1) : null;
+  const index = activeKey !== undefined
+    ? (controlledIdx !== null && controlledIdx >= 0 ? controlledIdx : null)
+    : (active === null ? null : Math.min(active, last));
   const scrubbing = index !== null && last >= 0;
   const shownValue = scrubbing ? data[index]!.value : average;
   // Headline copy moves the way the data did: a larger value rises from below, a later day arrives from below too.
@@ -325,19 +335,47 @@ export function BarChart({ data, label, period, unit = "", averageLabel = "Daily
     return clamp(last - place, 0, last);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape" && scrubbing) { event.preventDefault(); setActive(null); return; }
+    if (event.key === "Escape" && scrubbing) {
+      event.preventDefault();
+      if (activeKey === undefined) setActive(null);
+      onHoverKeyChange?.(null);
+      return;
+    }
+    if ((event.key === "Enter" || event.key === " ") && index !== null) {
+      const k = data[index]?.key;
+      if (k) {
+        event.preventDefault();
+        onSelectKey?.(k);
+      }
+      return;
+    }
     const from = index ?? last + 1, page = Math.min(7, count);
     const next = ({ ArrowLeft: from - 1, ArrowDown: from - 1, ArrowRight: index === null ? last : from + 1, ArrowUp: index === null ? last : from + 1, PageDown: from - page, PageUp: from + page, Home: 0, End: last } as Record<string, number>)[event.key];
     if (next === undefined || last < 0) return;
     event.preventDefault();
-    setActive(clamp(next, 0, last));
+    const clamped = clamp(next, 0, last);
+    if (activeKey === undefined) setActive(clamped);
+    onHoverKeyChange?.(data[clamped]?.key ?? null);
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== "mouse") event.currentTarget.setPointerCapture?.(event.pointerId);
-    setActive(pointAt(event.clientX));
+    const hitIdx = pointAt(event.clientX);
+    if (activeKey === undefined) setActive(hitIdx);
+    onHoverKeyChange?.(data[hitIdx]?.key ?? null);
   };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => { if (event.pointerType === "mouse" || event.buttons) setActive(pointAt(event.clientX)); };
-  const release = (event: PointerEvent<HTMLDivElement>) => { if (event.pointerType !== "mouse") setActive(null); };
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" || event.buttons) {
+      const hitIdx = pointAt(event.clientX);
+      if (activeKey === undefined) setActive(hitIdx);
+      onHoverKeyChange?.(data[hitIdx]?.key ?? null);
+    }
+  };
+  const release = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse") {
+      if (activeKey === undefined) setActive(null);
+      onHoverKeyChange?.(null);
+    }
+  };
 
   const scrubbed = scrubbing ? data[index] : null;
   const reading = scrubbed ?? data[last];
@@ -353,7 +391,13 @@ export function BarChart({ data, label, period, unit = "", averageLabel = "Daily
     <div className={styles.header} aria-hidden="true">
       <span className={styles.kind}><Swap text={scrubbing ? valueLabel : averageLabel} direction={1} reduced={reduced} /></span>
       <span className={styles.value}><Roll text={formatValue(scrubbing ? data[index]!.value : Math.round(average))} direction={trend.valueWay} reduced={reduced} />{unit && <span className={styles.unit}>{unit}</span>}</span>
-      <span className={styles.when}><Swap text={scrubbed ? scrubbed.label : period} direction={scrubbing ? trend.indexWay : 1} reduced={reduced} /></span>
+      <span
+        className={styles.when}
+        data-colored={scrubbed?.labelColor ? "true" : undefined}
+        style={scrubbed?.labelColor ? { color: scrubbed.labelColor } : undefined}
+      >
+        <Swap text={scrubbed ? scrubbed.label : period} direction={scrubbing ? trend.indexWay : 1} reduced={reduced} />
+      </span>
     </div>
     <div className={styles.chart} data-scrubbing={scrubbing || undefined}>
       <div ref={plot} className={styles.plot} style={{ height }}>
@@ -373,14 +417,16 @@ export function BarChart({ data, label, period, unit = "", averageLabel = "Daily
       </div>
       <div className={styles.axis} aria-hidden="true">
         <AnimatePresence initial={false}>
-          {data.map((item, at) => item.axisLabel && shownLabels.has(item.key) ? <AxisLabel key={`${item.key}:${item.axisLabel}`} text={item.axisLabel} size={labelSizes[item.axisLabel] ?? 0} shift={shownLabels.get(item.key) ?? 0} place={last - at} frame={frame} reduced={reduced} /> : null)}
+          {data.map((item, at) => item.axisLabel && shownLabels.has(item.key) ? <AxisLabel key={`${item.key}:${item.axisLabel}`} text={item.axisLabel} size={labelSizes[item.axisLabel] ?? 0} shift={shownLabels.get(item.key) ?? 0} place={last - at} frame={frame} reduced={reduced} color={item.labelColor} active={index === at} /> : null)}
         </AnimatePresence>
         <span ref={measure} className={styles.measure}>{labelTexts.split("\n").filter(Boolean).map(text => <span key={text} data-text={text}>{text}</span>)}</span>
       </div>
       {/* The scrubber lies over the plot: hover or drag across it, or focus it and use the arrow keys. Vertical swipes still scroll the page. */}
       <div className={styles.scrubber} role="slider" tabIndex={0} aria-label={`${label}, explore by ${categoryLabel.toLowerCase()}`} aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={Math.max(1, data.length)} aria-valuenow={(index ?? last) + 1} aria-valuetext={valueText}
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={release} onPointerCancel={() => setActive(null)} onPointerLeave={event => { if (event.pointerType === "mouse") setActive(null); }} onKeyDown={onKeyDown} onBlur={() => setActive(null)}
-        onFocus={event => { if (event.currentTarget.matches(":focus-visible") && last >= 0) setActive(current => current ?? last); }} />
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={release} onPointerCancel={() => { if (activeKey === undefined) setActive(null); onHoverKeyChange?.(null); }} onPointerLeave={event => { if (event.pointerType === "mouse") { if (activeKey === undefined) setActive(null); onHoverKeyChange?.(null); } }}
+        onClick={event => { const hitIdx = pointAt(event.clientX); const k = data[hitIdx]?.key; if (k) onSelectKey?.(k); }}
+        onKeyDown={onKeyDown} onBlur={() => { if (activeKey === undefined) setActive(null); onHoverKeyChange?.(null); }}
+        onFocus={event => { if (event.currentTarget.matches(":focus-visible") && last >= 0) { const nextIdx = index ?? last; if (activeKey === undefined) setActive(current => current ?? last); onHoverKeyChange?.(data[nextIdx]?.key ?? null); } }} />
     </div>
     <div className={styles.srOnly}><table>
       <caption>{label}, {period}</caption>

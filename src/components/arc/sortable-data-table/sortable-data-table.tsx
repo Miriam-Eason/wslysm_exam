@@ -29,6 +29,8 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
   emptyMessage?: string;
   /** Sort applied on the first render. */
   defaultSort?: SortState;
+  /** Controlled sort state. */
+  sort?: SortState | null;
   onSortChange?: (sort: SortState) => void;
   /** Adds a checkbox column, row click selection, and a count line with a clear action. */
   selectable?: boolean;
@@ -37,6 +39,12 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
   onSelectionChange?: (keys: string[]) => void;
   /** Noun for the count line, as in "6 projects". */
   itemName?: { one: string; other: string };
+  /** Column alignment override. `"left"` aligns headers and desktop cells left even for numeric columns. */
+  align?: "auto" | "left";
+  /** Row click handler when `selectable` is false. */
+  onRowClick?: (row: T) => void;
+  /** Controls which rows receive clickable cursor/active feedback and trigger `onRowClick`. */
+  isRowClickable?: (row: T) => boolean;
 };
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -123,12 +131,13 @@ function SelectBox({ checked, mixed = false, label, nav, reduced, onToggle, inpu
   </label>;
 }
 
-export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" } }: SortableDataTableProps<T>) {
+export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, sort: sortProp, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" }, align = "auto", onRowClick, isRowClickable }: SortableDataTableProps<T>) {
   const reduced = useReducedMotion() ?? false;
   const tableRef = useRef<HTMLTableElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
   const anchor = useRef<string | null>(null);
-  const [sort, setSort] = useState<SortState | null>(defaultSort ?? null);
+  const [internalSort, setInternalSort] = useState<SortState | null>(defaultSort ?? null);
+  const sort = sortProp !== undefined ? sortProp : internalSort;
   const [announcement, setAnnouncement] = useState("");
   const [internalSelection, setInternalSelection] = useState<string[]>(defaultSelectedKeys ?? []);
   const selection = useMemo(() => new Set(selectedKeys ?? internalSelection), [internalSelection, selectedKeys]);
@@ -208,7 +217,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
 
   function sortBy(column: DataColumn<T>) {
     const next: SortState = { key: column.key, direction: sort?.key === column.key && sort.direction === "asc" ? "desc" : "asc" };
-    setSort(next);
+    if (sortProp === undefined) setInternalSort(next);
     onSortChange?.(next);
     setAnnouncement(`Sorted by ${column.label}, ${next.direction === "asc" ? "ascending" : "descending"}`);
   }
@@ -235,11 +244,17 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     selectAllRef.current?.focus();
   }
 
-  function onRowClick(event: ReactMouseEvent<HTMLTableRowElement>, key: string) {
-    if (!selectable || (event.target as HTMLElement).closest("a, button, input, label, select, textarea, [role='button'], [contenteditable='true']") || window.getSelection()?.toString()) return;
-    toggleRow(key, event.shiftKey);
-    // Keep the keyboard path where the pointer left off, so arrows continue from this row.
-    event.currentTarget.querySelector<HTMLInputElement>("input[type='checkbox']")?.focus({ preventScroll: true });
+  function handleRowClick(event: ReactMouseEvent<HTMLTableRowElement>, key: string, row: T) {
+    if ((event.target as HTMLElement).closest("a, button, input, label, select, textarea, [role='button'], [contenteditable='true']") || window.getSelection()?.toString()) return;
+    if (selectable) {
+      toggleRow(key, event.shiftKey);
+      // Keep the keyboard path where the pointer left off, so arrows continue from this row.
+      event.currentTarget.querySelector<HTMLInputElement>("input[type='checkbox']")?.focus({ preventScroll: true });
+      return;
+    }
+    if (onRowClick && (!isRowClickable || isRowClickable(row))) {
+      onRowClick(row);
+    }
   }
 
   /** Arrows walk the header controls and the row checkboxes; Escape clears the selection. */
@@ -269,7 +284,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
   return <div className={styles.wrapper} onKeyDown={onKeyDown}>
     <div className={styles.scroller}>
       {band ? <span className={styles.band} style={{ left: band.left, width: band.width }} aria-hidden="true" /> : null}
-      <table ref={tableRef} role="table" className={styles.table} data-fixed={widths ? "" : undefined} data-selectable={selectable || undefined}>
+      <table ref={tableRef} role="table" className={styles.table} data-fixed={widths ? "" : undefined} data-selectable={selectable || undefined} data-align={align === "left" ? "left" : undefined}>
         <caption>{caption}</caption>
         <colgroup>
           {selectable ? <col className={styles.selectCol} /> : null}
@@ -290,7 +305,8 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
         <tbody role="rowgroup">{sortedRows.length ? sortedRows.map((row, index) => {
           const key = keys[index]!;
           const selected = selectable && selection.has(key);
-          return <motion.tr key={key} role="row" layout={reduced ? false : "position"} layoutDependency={order} transition={motionTokens.spring.smooth} data-selected={selected || undefined} onClick={event => onRowClick(event, key)} onMouseDown={event => { if (selectable && event.shiftKey) event.preventDefault(); }}>
+          const clickable = !selectable && Boolean(onRowClick) && (!isRowClickable || isRowClickable(row));
+          return <motion.tr key={key} role="row" layout={reduced ? false : "position"} layoutDependency={order} transition={motionTokens.spring.smooth} data-selected={selected || undefined} data-clickable={clickable || undefined} onClick={event => handleRowClick(event, key, row)} onMouseDown={event => { if (selectable && event.shiftKey) event.preventDefault(); }}>
             {selectable ? <td role="cell" className={styles.selectCell}><SelectBox checked={selected} label={`Select ${String(row[columns[0]?.key as string] ?? key)}`} nav="row" reduced={reduced} onToggle={extend => toggleRow(key, extend)} /></td> : null}
             {columns.map((column, columnIndex) => <td key={column.key} role="cell" data-label={column.label} data-primary={columnIndex === 0 || undefined} data-sorted={sort?.key === column.key || undefined} data-numeric={numeric.has(column.key) || undefined}>{column.render ? column.render(row[column.key], row) : String(row[column.key] ?? "–")}</td>)}
           </motion.tr>;
