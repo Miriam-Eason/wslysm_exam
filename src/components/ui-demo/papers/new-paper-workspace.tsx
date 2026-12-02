@@ -1380,6 +1380,9 @@ export function NewPaperWorkspace({
       legacyHref="/teacher/papers/new"
       mobileNavOpen={false}
       onMobileNavOpenChange={() => {}}
+      mobileBackHref={demoRoutes.papers()}
+      mobileBackLabel="返回试卷管理"
+      mobileBackRaised
     >
       <div className={styles.workspace}>
         {/* 桌面端：轻量面包屑 + 单一居中主舞台卡片 */}

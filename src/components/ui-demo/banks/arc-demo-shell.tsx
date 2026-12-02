@@ -83,6 +83,10 @@ export type ArcDemoShellProps = {
   legacyHref?: string;
   mobileNavOpen: boolean;
   onMobileNavOpenChange: (open: boolean) => void;
+  mobileBackHref?: string;
+  mobileBackLabel?: string;
+  mobileBackRaised?: boolean;
+  onMobileBack?: () => void;
   children: React.ReactNode;
 };
 
@@ -94,6 +98,10 @@ export function ArcDemoShell({
   legacyHref = "/teacher/banks",
   mobileNavOpen,
   onMobileNavOpenChange,
+  mobileBackHref,
+  mobileBackLabel = "返回上一页",
+  mobileBackRaised = false,
+  onMobileBack,
   children,
 }: ArcDemoShellProps) {
   const router = useRouter();
@@ -243,6 +251,45 @@ export function ArcDemoShell({
         <div className={styles.mainColumn}>
           <main className={styles.contentContainer}>{children}</main>
         </div>
+
+        {/* 移动端左下角悬浮返回上一级按钮（仅在子层级视图展示） */}
+        <AnimatePresence>
+          {(mobileBackHref || onMobileBack) && !mobileNavOpen && (
+            <motion.button
+              key="mobile-back-fab"
+              type="button"
+              className={styles.mobileBackFab}
+              data-raised={mobileBackRaised ? "true" : undefined}
+              aria-label={mobileBackLabel}
+              title={mobileBackLabel}
+              onClick={() => {
+                if (onMobileBack) {
+                  onMobileBack();
+                } else if (mobileBackHref) {
+                  router.push(mobileBackHref);
+                }
+              }}
+              initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.82, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={
+                reduced
+                  ? { opacity: 0, transition: { duration: 0 } }
+                  : {
+                      opacity: 0,
+                      scale: 0.82,
+                      y: 10,
+                      transition: {
+                        duration: motionTokens.duration.exit,
+                        ease: [...motionTokens.ease.exit],
+                      },
+                    }
+              }
+              transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
+            >
+              <ArrowLeft size={20} strokeWidth={1.75} aria-hidden={true} />
+            </motion.button>
+          )}
+        </AnimatePresence>
 
         {/* 移动端屏幕中央 6 个独立悬浮功能按钮 */}
         <AnimatePresence>

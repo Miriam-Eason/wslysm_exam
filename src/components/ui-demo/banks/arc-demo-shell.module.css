@@ -147,6 +147,46 @@
   }
 }
 
+/* 移动端左下角悬浮返回按钮 */
+.mobileBackFab {
+  position: fixed;
+  left: 16px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--foreground);
+  box-shadow: var(--shadow-floating);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard);
+}
+
+.mobileBackFab[data-raised="true"] {
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + 76px);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mobileBackFab:hover {
+    background: var(--surface);
+    border-color: var(--border-strong);
+  }
+}
+
+@media (min-width: 861px) {
+  .mobileBackFab {
+    display: none;
+  }
+}
+
 /* 移动端屏幕中央 6 个独立悬浮功能按钮 */
 .mobileNavBackdrop {
   position: fixed;
@@ -214,7 +254,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .navLink,
-  .mobileNavPill {
+  .mobileNavPill,
+  .mobileBackFab {
     transition: none;
   }
 }

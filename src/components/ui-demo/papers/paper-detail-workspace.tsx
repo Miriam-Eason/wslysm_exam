@@ -802,6 +802,8 @@ export function PaperDetailWorkspace({
       legacyHref={`/teacher/papers/${initialPaper.id}`}
       mobileNavOpen={mobileNavOpen}
       onMobileNavOpenChange={setMobileNavOpen}
+      mobileBackHref={demoRoutes.papers()}
+      mobileBackLabel="返回试卷管理"
     >
       <div className={styles.workspace}>
         <header className={styles.pageHeader}>

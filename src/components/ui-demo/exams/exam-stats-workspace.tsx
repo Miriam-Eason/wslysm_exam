@@ -399,29 +399,35 @@ export function ExamStatsWorkspace({
       label: "排名",
       sortable: true,
       numeric: false,
-      width: 72,
+      width: isDesktop ? 72 : "15%",
       render: (_val, row) => <span className={styles.tabularCell}>{row.rankLabel}</span>,
     },
-    ...(isDesktop
-      ? ([
-          {
-            key: "studentNo",
-            label: "学号",
-            sortable: true,
-            render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
-          },
-        ] satisfies DataColumn<StudentTableRow>[])
-      : []),
+    {
+      key: "studentNo",
+      label: "学号",
+      sortable: true,
+      width: isDesktop ? undefined : "15%",
+      render: (val) => {
+        const fullNo = String(val);
+        return (
+          <span className={styles.tabularCell} title={fullNo}>
+            {isDesktop ? fullNo : fullNo.slice(-2)}
+          </span>
+        );
+      },
+    },
     {
       key: "name",
       label: "姓名",
       sortable: true,
+      width: isDesktop ? undefined : "23%",
     },
     {
       key: "scoreSort",
       label: "得分",
       sortable: true,
       numeric: true,
+      width: isDesktop ? undefined : "25%",
       render: (_val, row) => {
         if (!row.submitted) {
           return <span className={styles.mutedCell}>未交卷</span>;
@@ -441,12 +447,8 @@ export function ExamStatsWorkspace({
       label: "作答次数",
       sortable: true,
       numeric: true,
-      width: 96,
-      render: (val) => (
-        <span className={styles.tabularCell}>
-          {isDesktop ? String(val) : `${String(val)}次`}
-        </span>
-      ),
+      width: isDesktop ? 96 : "22%",
+      render: (val) => <span className={styles.tabularCell}>{String(val)}</span>,
     },
     ...(isDesktop
       ? ([
@@ -682,6 +684,7 @@ export function ExamStatsWorkspace({
                       rowKey={(row) => String(row.studentId)}
                       caption={`${exam.name} 学生成绩`}
                       align="left"
+                      mobileLayout="table"
                       defaultSort={{ key: "rankSort", direction: "asc" }}
                       sort={studentSort}
                       onSortChange={(nextSort) => {
@@ -760,6 +763,8 @@ export function ExamStatsWorkspace({
       legacyHref={`/teacher/exams/${exam.id}/stats`}
       mobileNavOpen={mobileNavOpen}
       onMobileNavOpenChange={setMobileNavOpen}
+      mobileBackHref={demoRoutes.exams()}
+      mobileBackLabel="返回考试管理"
     >
       <div className={styles.workspace}>
         <header className={styles.pageHeader}>

@@ -45,6 +45,8 @@ export type SortableDataTableProps<T extends Record<string, unknown>> = {
   onRowClick?: (row: T) => void;
   /** Controls which rows receive clickable cursor/active feedback and trigger `onRowClick`. */
   isRowClickable?: (row: T) => boolean;
+  /** Mobile layout mode: `"cards"` folds rows into cards below 620px; `"table"` keeps column-aligned table columns. */
+  mobileLayout?: "cards" | "table";
 };
 
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -131,7 +133,7 @@ function SelectBox({ checked, mixed = false, label, nav, reduced, onToggle, inpu
   </label>;
 }
 
-export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, sort: sortProp, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" }, align = "auto", onRowClick, isRowClickable }: SortableDataTableProps<T>) {
+export function SortableDataTable<T extends Record<string, unknown>>({ rows, columns, rowKey, caption = "Data table", emptyMessage = "No rows to show", defaultSort, sort: sortProp, onSortChange, selectable = false, selectedKeys, defaultSelectedKeys, onSelectionChange, itemName = { one: "row", other: "rows" }, align = "auto", onRowClick, isRowClickable, mobileLayout = "cards" }: SortableDataTableProps<T>) {
   const reduced = useReducedMotion() ?? false;
   const tableRef = useRef<HTMLTableElement>(null);
   const selectAllRef = useRef<HTMLInputElement>(null);
@@ -281,7 +283,7 @@ export function SortableDataTable<T extends Record<string, unknown>>({ rows, col
     next.focus();
   }
 
-  return <div className={styles.wrapper} onKeyDown={onKeyDown}>
+  return <div className={styles.wrapper} data-mobile-layout={mobileLayout === "table" ? "table" : undefined} onKeyDown={onKeyDown}>
     <div className={styles.scroller}>
       {band ? <span className={styles.band} style={{ left: band.left, width: band.width }} aria-hidden="true" /> : null}
       <table ref={tableRef} role="table" className={styles.table} data-fixed={widths ? "" : undefined} data-selectable={selectable || undefined} data-align={align === "left" ? "left" : undefined}>

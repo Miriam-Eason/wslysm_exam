@@ -1197,6 +1197,8 @@ export function BankDetailWorkspace({
       legacyHref={`/teacher/banks/${bank.id}`}
       mobileNavOpen={mobileNavOpen}
       onMobileNavOpenChange={setMobileNavOpen}
+      mobileBackHref={demoRoutes.banks()}
+      mobileBackLabel="返回题库管理"
     >
       <div className={styles.workspace}>
         <header className={styles.pageHeader}>

@@ -390,6 +390,8 @@ export function ClassDetailWorkspace({
       legacyHref={`/teacher/classes/${classMeta.id}`}
       mobileNavOpen={mobileNavOpen}
       onMobileNavOpenChange={setMobileNavOpen}
+      mobileBackHref={demoRoutes.classes()}
+      mobileBackLabel="返回班级管理"
     >
       <div className={styles.workspace}>
         <header className={styles.pageHeader}>
