@@ -9,10 +9,10 @@ export const demoRoutes = {
   newPaper: () => `${DEMO_ROUTE_PREFIX}/papers/new`,
   paperDetail: (id: number | string) => `${DEMO_ROUTE_PREFIX}/papers/${id}`,
   exams: () => `${DEMO_ROUTE_PREFIX}/exams`,
+  newExam: () => `${DEMO_ROUTE_PREFIX}/exams/new`,
+  publishExam: (paperId: number | string) => `${DEMO_ROUTE_PREFIX}/exams/new?paperId=${paperId}`,
   examStats: (id: number | string) => `${DEMO_ROUTE_PREFIX}/exams/${id}/stats`,
   // 尚未重构的页面仍指向正式路由，保证无死链
-  publishExam: (paperId: number | string) => `/teacher/exams/new?paperId=${paperId}`,
-  newExam: () => `/teacher/exams/new`,
   examDetail: (id: number | string) => `/teacher/exams/${id}`,
   monitorByClass: (classId: number | string) => `/teacher/monitor?classId=${classId}`,
 } as const;
