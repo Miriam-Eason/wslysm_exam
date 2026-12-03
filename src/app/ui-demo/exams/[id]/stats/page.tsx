@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getExamStats } from "@/lib/stats";
+import { canReadPaper } from "@/lib/teacher-access";
 import { ExamStatsWorkspace } from "@/components/ui-demo/exams/exam-stats-workspace";
 
 export const metadata = {
@@ -27,14 +28,38 @@ export default async function UiDemoExamStatsPage({
   const [exam, teacherMeta] = await Promise.all([
     prisma.exam.findFirst({
       where: { id: examId, createdBy: teacherId },
-      select: { id: true, name: true, type: true, deadline: true, deletedAt: true },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        deadline: true,
+        deletedAt: true,
+        paper: {
+          select: {
+            id: true,
+            createdBy: true,
+            departmentId: true,
+            visibility: true,
+            deletedAt: true,
+          },
+        },
+      },
     }),
     prisma.teacher.findUnique({
       where: { id: teacherId },
-      select: { name: true, username: true, isAdmin: true },
+      select: { name: true, username: true, isAdmin: true, departmentId: true },
     }),
   ]);
   if (!exam) notFound();
+
+  const paperId =
+    exam.paper &&
+    canReadPaper(
+      { id: teacherId, departmentId: teacherMeta?.departmentId ?? null },
+      exam.paper,
+    )
+      ? exam.paper.id
+      : null;
 
   const stats = await getExamStats(examId, parsedClassId, { wrongOnly: true });
 
@@ -49,6 +74,7 @@ export default async function UiDemoExamStatsPage({
         type: exam.type as "EXAM" | "PRACTICE",
         deadline: exam.deadline?.toISOString() ?? null,
         isArchived: Boolean(exam.deletedAt),
+        paperId,
       }}
       initialStats={stats}
     />

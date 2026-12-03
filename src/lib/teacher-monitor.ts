@@ -36,11 +36,53 @@ export type MonitorHourlyBucket = {
   activeStudentCount: number;
 };
 
+export type MonitorParticipationType = "both" | "exam_only" | "practice_only" | "inactive";
+
+export type MonitorComparison = {
+  previousLabel: string;
+  activeRateDeltaPct: number | null;
+  totalActionsDeltaPct: number | null;
+  totalStudySecDeltaPct: number | null;
+  overallAccuracyDeltaPct: number | null;
+};
+
+export type MonitorParticipationBucket = {
+  key: MonitorParticipationType;
+  label: string;
+  count: number;
+};
+
+export type MonitorDailyTrendPoint = {
+  date: string;
+  label: string;
+  activeStudentCount: number;
+  totalActions: number;
+  examAttemptCount: number;
+  practiceAnswerCount: number;
+};
+
+export type MonitorHeatmapDay = {
+  date: string;
+  activeStudentCount: number;
+  totalActions: number;
+  examAttemptCount: number;
+  practiceAnswerCount: number;
+};
+
+export type ClassMonitorHeatmap = {
+  classId: number;
+  selectedSubjectKey: string;
+  startDate: string;
+  endDate: string;
+  days: MonitorHeatmapDay[];
+};
+
 export type MonitorStudentRow = {
   studentId: number;
   studentNo: string;
   name: string;
   active: boolean;
+  participationType: MonitorParticipationType;
   totalStudySec: number;
   examStudySec: number;
   practiceStudySec: number;
@@ -64,6 +106,10 @@ export type MonitorOverviewSummary = {
   totalStudySec: number;
   avgStudySecPerActive: number;
   avgStudySecPerStudent: number;
+  avgExamScorePct: number | null;
+  practiceAccuracyPct: number | null;
+  overallAccuracyPct: number | null;
+  comparison: MonitorComparison;
   peakHour: { hour: number; label: string; activeStudentCount: number; totalActions: number } | null;
 };
 
@@ -73,6 +119,8 @@ export type ClassMonitorOverview = {
   subjects: MonitorSubjectOption[];
   selectedSubjectKey: string;
   summary: MonitorOverviewSummary;
+  participationBuckets: MonitorParticipationBucket[];
+  dailyTrend: MonitorDailyTrendPoint[];
   hourlyDistribution: MonitorHourlyBucket[];
   students: MonitorStudentRow[];
 };
@@ -389,6 +437,58 @@ function buildAttemptWhere(examIds: number[], studentIds: number[], startAt: Dat
   };
 }
 
+function resolvePreviousPeriod(rangeInfo: MonitorRangeInfo): {
+  label: string;
+  startAt: Date;
+  endAt: Date;
+} {
+  let spanDays = 1;
+  let label = "较前一日";
+  if (rangeInfo.range === "today") {
+    spanDays = 1;
+    label = "较昨日";
+  } else if (rangeInfo.range === "yesterday") {
+    spanDays = 1;
+    label = "较前日";
+  } else if (rangeInfo.range === "7d") {
+    spanDays = 7;
+    label = "较前 7 天";
+  } else if (rangeInfo.range === "30d") {
+    spanDays = 30;
+    label = "较前 30 天";
+  }
+
+  const prevEndDate = shiftShanghaiDate(rangeInfo.startDate, -1);
+  const prevStartDate = shiftShanghaiDate(rangeInfo.startDate, -spanDays);
+  return {
+    label,
+    startAt: new Date(`${prevStartDate}T00:00:00.000+08:00`),
+    endAt: new Date(`${prevEndDate}T23:59:59.999+08:00`),
+  };
+}
+
+function computeOverallAccuracy(
+  avgExamScorePct: number | null,
+  practiceAccuracyPct: number | null,
+): number | null {
+  if (avgExamScorePct !== null && practiceAccuracyPct !== null) {
+    return Math.round(((avgExamScorePct + practiceAccuracyPct) / 2) * 10) / 10;
+  }
+  return avgExamScorePct ?? practiceAccuracyPct ?? null;
+}
+
+function roundDeltaPercent(current: number, previous: number): number | null {
+  if (previous <= 0) return null;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+function resolveParticipationType(examAttemptCount: number, practiceCount: number): MonitorParticipationType {
+  if (examAttemptCount > 0 && practiceCount > 0) return "both";
+  if (examAttemptCount > 0) return "exam_only";
+  if (practiceCount > 0) return "practice_only";
+  return "inactive";
+}
+
 export async function getClassMonitorOverview(
   teacherId: number,
   classId: number,
@@ -418,8 +518,23 @@ export async function getClassMonitorOverview(
   const bankIds = banks.map((b) => b.id);
   const examMap = new Map(exams.map((e) => [e.id, e]));
 
-  const [attempts, practiceLogs] = await Promise.all([
-    studentIds.length > 0 && examIds.length > 0
+  const prevPeriod = resolvePreviousPeriod(rangeInfo);
+  const trendSpanDays = rangeInfo.range === "30d" ? 30 : 14;
+  const trendStartDate = shiftShanghaiDate(rangeInfo.endDate, -(trendSpanDays - 1));
+  const trendStartAt = new Date(`${trendStartDate}T00:00:00.000+08:00`);
+
+  const hasExams = studentIds.length > 0 && examIds.length > 0;
+  const hasBanks = studentIds.length > 0 && bankIds.length > 0;
+
+  const [
+    attempts,
+    practiceLogs,
+    prevAttempts,
+    prevPracticeLogs,
+    trendAttempts,
+    trendPracticeLogs,
+  ] = await Promise.all([
+    hasExams
       ? prisma.attempt.findMany({
           where: buildAttemptWhere(examIds, studentIds, startAt, endAt),
           select: {
@@ -435,7 +550,7 @@ export async function getClassMonitorOverview(
           },
         })
       : Promise.resolve([]),
-    studentIds.length > 0 && bankIds.length > 0
+    hasBanks
       ? prisma.selfPracticeLog.findMany({
           where: {
             bankId: { in: bankIds },
@@ -446,6 +561,56 @@ export async function getClassMonitorOverview(
             studentId: true,
             isCorrect: true,
             durationSec: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    hasExams
+      ? prisma.attempt.findMany({
+          where: buildAttemptWhere(examIds, studentIds, prevPeriod.startAt, prevPeriod.endAt),
+          select: {
+            examId: true,
+            studentId: true,
+            status: true,
+            score: true,
+            elapsedSec: true,
+          },
+        })
+      : Promise.resolve([]),
+    hasBanks
+      ? prisma.selfPracticeLog.findMany({
+          where: {
+            bankId: { in: bankIds },
+            studentId: { in: studentIds },
+            createdAt: { gte: prevPeriod.startAt, lte: prevPeriod.endAt },
+          },
+          select: {
+            studentId: true,
+            isCorrect: true,
+            durationSec: true,
+          },
+        })
+      : Promise.resolve([]),
+    hasExams
+      ? prisma.attempt.findMany({
+          where: buildAttemptWhere(examIds, studentIds, trendStartAt, endAt),
+          select: {
+            studentId: true,
+            startedAt: true,
+            lastSavedAt: true,
+            submittedAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    hasBanks
+      ? prisma.selfPracticeLog.findMany({
+          where: {
+            bankId: { in: bankIds },
+            studentId: { in: studentIds },
+            createdAt: { gte: trendStartAt, lte: endAt },
+          },
+          select: {
+            studentId: true,
             createdAt: true,
           },
         })
@@ -486,6 +651,10 @@ export async function getClassMonitorOverview(
     });
   }
 
+  let classExamPctSum = 0;
+  let classExamPctCount = 0;
+  let classPracticeCorrect = 0;
+
   for (const a of attempts) {
     const activityAt = a.submittedAt ?? a.lastSavedAt ?? a.startedAt;
     const hour = getShanghaiHour(activityAt);
@@ -500,8 +669,11 @@ export async function getClassMonitorOverview(
       acc.examSubmittedCount += 1;
       const maxScore = examMap.get(a.examId)?.maxScore ?? 0;
       if (maxScore > 0 && a.score !== null) {
-        acc.examPctSum += (a.score / maxScore) * 100;
+        const pct = (a.score / maxScore) * 100;
+        acc.examPctSum += pct;
         acc.examPctCount += 1;
+        classExamPctSum += pct;
+        classExamPctCount += 1;
       }
     }
     const ms = activityAt.getTime();
@@ -518,7 +690,10 @@ export async function getClassMonitorOverview(
     const acc = studentAccMap.get(log.studentId);
     if (!acc) continue;
     acc.practiceCount += 1;
-    if (log.isCorrect) acc.practiceCorrectCount += 1;
+    if (log.isCorrect) {
+      acc.practiceCorrectCount += 1;
+      classPracticeCorrect += 1;
+    }
     acc.practiceStudySec += Math.max(0, log.durationSec);
     const ms = log.createdAt.getTime();
     if (acc.lastActiveMs === null || ms > acc.lastActiveMs) {
@@ -530,11 +705,13 @@ export async function getClassMonitorOverview(
     const acc = studentAccMap.get(e.studentId)!;
     const totalStudySec = acc.examStudySec + acc.practiceStudySec;
     const active = acc.examAttemptCount > 0 || acc.practiceCount > 0;
+    const participationType = resolveParticipationType(acc.examAttemptCount, acc.practiceCount);
     return {
       studentId: e.student.id,
       studentNo: e.student.studentNo,
       name: e.student.name,
       active,
+      participationType,
       totalStudySec,
       examStudySec: acc.examStudySec,
       practiceStudySec: acc.practiceStudySec,
@@ -561,10 +738,120 @@ export async function getClassMonitorOverview(
 
   const totalStudents = students.length;
   const activeStudents = students.filter((s) => s.active).length;
+  const activeRate = totalStudents > 0 ? Math.round((activeStudents / totalStudents) * 1000) / 10 : 0;
   const totalStudySec = students.reduce((sum, s) => sum + s.totalStudySec, 0);
   const totalExamAttempts = students.reduce((sum, s) => sum + s.examAttemptCount, 0);
   const totalExamSubmitted = students.reduce((sum, s) => sum + s.examSubmittedCount, 0);
   const totalPracticeAnswers = students.reduce((sum, s) => sum + s.practiceCount, 0);
+  const totalActions = totalExamAttempts + totalPracticeAnswers;
+
+  const avgExamScorePct =
+    classExamPctCount > 0 ? Math.round((classExamPctSum / classExamPctCount) * 10) / 10 : null;
+  const practiceAccuracyPct =
+    totalPracticeAnswers > 0
+      ? Math.round((classPracticeCorrect / totalPracticeAnswers) * 1000) / 10
+      : null;
+  const overallAccuracyPct = computeOverallAccuracy(avgExamScorePct, practiceAccuracyPct);
+
+  // 上一同等周期统计（用于 KPI 环比）
+  const prevActiveStudentIds = new Set<number>();
+  let prevTotalStudySec = 0;
+  let prevExamPctSum = 0;
+  let prevExamPctCount = 0;
+  let prevPracticeCorrect = 0;
+
+  for (const a of prevAttempts) {
+    prevActiveStudentIds.add(a.studentId);
+    prevTotalStudySec += Math.max(0, a.elapsedSec);
+    if (a.status === "SUBMITTED") {
+      const maxScore = examMap.get(a.examId)?.maxScore ?? 0;
+      if (maxScore > 0 && a.score !== null) {
+        prevExamPctSum += (a.score / maxScore) * 100;
+        prevExamPctCount += 1;
+      }
+    }
+  }
+  for (const log of prevPracticeLogs) {
+    prevActiveStudentIds.add(log.studentId);
+    prevTotalStudySec += Math.max(0, log.durationSec);
+    if (log.isCorrect) prevPracticeCorrect += 1;
+  }
+
+  const prevActiveRate =
+    totalStudents > 0 ? Math.round((prevActiveStudentIds.size / totalStudents) * 1000) / 10 : 0;
+  const prevTotalActions = prevAttempts.length + prevPracticeLogs.length;
+  const prevAvgExamScorePct =
+    prevExamPctCount > 0 ? Math.round((prevExamPctSum / prevExamPctCount) * 10) / 10 : null;
+  const prevPracticeAccuracyPct =
+    prevPracticeLogs.length > 0
+      ? Math.round((prevPracticeCorrect / prevPracticeLogs.length) * 1000) / 10
+      : null;
+  const prevOverallAccuracyPct = computeOverallAccuracy(prevAvgExamScorePct, prevPracticeAccuracyPct);
+
+  const comparison: MonitorComparison = {
+    previousLabel: prevPeriod.label,
+    activeRateDeltaPct:
+      totalStudents > 0 ? Math.round((activeRate - prevActiveRate) * 10) / 10 : null,
+    totalActionsDeltaPct: roundDeltaPercent(totalActions, prevTotalActions),
+    totalStudySecDeltaPct: roundDeltaPercent(totalStudySec, prevTotalStudySec),
+    overallAccuracyDeltaPct:
+      overallAccuracyPct !== null && prevOverallAccuracyPct !== null
+        ? Math.round((overallAccuracyPct - prevOverallAccuracyPct) * 10) / 10
+        : null,
+  };
+
+  // 参与分层统计
+  const participationCounts: Record<MonitorParticipationType, number> = {
+    both: 0,
+    exam_only: 0,
+    practice_only: 0,
+    inactive: 0,
+  };
+  for (const s of students) {
+    participationCounts[s.participationType] += 1;
+  }
+  const participationBuckets: MonitorParticipationBucket[] = [
+    { key: "both", label: "双线学习", count: participationCounts.both },
+    { key: "exam_only", label: "仅练习/考试", count: participationCounts.exam_only },
+    { key: "practice_only", label: "仅自主刷题", count: participationCounts.practice_only },
+    { key: "inactive", label: "未学习", count: participationCounts.inactive },
+  ];
+
+  // 近 N 天日趋势序列（用于 Sparkline）
+  const trendMap = new Map<
+    string,
+    { examAttemptCount: number; practiceAnswerCount: number; activeStudents: Set<number> }
+  >();
+  for (let i = 0; i < trendSpanDays; i++) {
+    const d = shiftShanghaiDate(trendStartDate, i);
+    trendMap.set(d, {
+      examAttemptCount: 0,
+      practiceAnswerCount: 0,
+      activeStudents: new Set<number>(),
+    });
+  }
+  for (const a of trendAttempts) {
+    const d = toShanghaiDateStr(a.submittedAt ?? a.lastSavedAt ?? a.startedAt);
+    const bucket = trendMap.get(d);
+    if (!bucket) continue;
+    bucket.examAttemptCount += 1;
+    bucket.activeStudents.add(a.studentId);
+  }
+  for (const log of trendPracticeLogs) {
+    const d = toShanghaiDateStr(log.createdAt);
+    const bucket = trendMap.get(d);
+    if (!bucket) continue;
+    bucket.practiceAnswerCount += 1;
+    bucket.activeStudents.add(log.studentId);
+  }
+  const dailyTrend: MonitorDailyTrendPoint[] = Array.from(trendMap.entries()).map(([d, b]) => ({
+    date: d,
+    label: d.slice(5),
+    activeStudentCount: b.activeStudents.size,
+    totalActions: b.examAttemptCount + b.practiceAnswerCount,
+    examAttemptCount: b.examAttemptCount,
+    practiceAnswerCount: b.practiceAnswerCount,
+  }));
 
   let peakBucket: MonitorHourlyBucket | null = null;
   for (const b of hourlyDistribution) {
@@ -591,13 +878,17 @@ export async function getClassMonitorOverview(
       totalStudents,
       activeStudents,
       inactiveStudents: totalStudents - activeStudents,
-      activeRate: totalStudents > 0 ? Math.round((activeStudents / totalStudents) * 1000) / 10 : 0,
+      activeRate,
       totalExamAttempts,
       totalExamSubmitted,
       totalPracticeAnswers,
       totalStudySec,
       avgStudySecPerActive: activeStudents > 0 ? Math.round(totalStudySec / activeStudents) : 0,
       avgStudySecPerStudent: totalStudents > 0 ? Math.round(totalStudySec / totalStudents) : 0,
+      avgExamScorePct,
+      practiceAccuracyPct,
+      overallAccuracyPct,
+      comparison,
       peakHour: peakBucket
         ? {
             hour: peakBucket.hour,
@@ -609,8 +900,111 @@ export async function getClassMonitorOverview(
           }
         : null,
     },
+    participationBuckets,
+    dailyTrend,
     hourlyDistribution,
     students,
+  };
+}
+
+export async function getClassMonitorHeatmap(
+  teacherId: number,
+  classId: number,
+  options: { subjectKey?: string | null; days?: number },
+): Promise<ClassMonitorHeatmap | null> {
+  const scope = await loadTeacherClassScope(teacherId, classId);
+  if (!scope) return null;
+
+  const clampedDays = Math.min(365, Math.max(30, Math.floor(options.days ?? 180)));
+  const endDate = toShanghaiDateStr(new Date());
+  const startDate = shiftShanghaiDate(endDate, -(clampedDays - 1));
+  const startAt = new Date(`${startDate}T00:00:00.000+08:00`);
+  const endAt = new Date(`${endDate}T23:59:59.999+08:00`);
+
+  const { selectedSubjectKey, exams, banks } = filterScopeBySubject(
+    scope.scopedExams,
+    scope.scopedBanks,
+    scope.subjects,
+    options.subjectKey,
+  );
+
+  const enrollments = await prisma.enrollment.findMany({
+    where: { classId, student: { deletedAt: null } },
+    select: { studentId: true },
+  });
+  const studentIds = enrollments.map((e) => e.studentId);
+  const examIds = exams.map((e) => e.id);
+  const bankIds = banks.map((b) => b.id);
+
+  const [attempts, practiceLogs] = await Promise.all([
+    studentIds.length > 0 && examIds.length > 0
+      ? prisma.attempt.findMany({
+          where: buildAttemptWhere(examIds, studentIds, startAt, endAt),
+          select: {
+            studentId: true,
+            startedAt: true,
+            lastSavedAt: true,
+            submittedAt: true,
+          },
+        })
+      : Promise.resolve([]),
+    studentIds.length > 0 && bankIds.length > 0
+      ? prisma.selfPracticeLog.findMany({
+          where: {
+            bankId: { in: bankIds },
+            studentId: { in: studentIds },
+            createdAt: { gte: startAt, lte: endAt },
+          },
+          select: {
+            studentId: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const dayMap = new Map<
+    string,
+    { examAttemptCount: number; practiceAnswerCount: number; activeStudents: Set<number> }
+  >();
+  for (let i = 0; i < clampedDays; i++) {
+    const d = shiftShanghaiDate(startDate, i);
+    dayMap.set(d, {
+      examAttemptCount: 0,
+      practiceAnswerCount: 0,
+      activeStudents: new Set<number>(),
+    });
+  }
+
+  for (const a of attempts) {
+    const d = toShanghaiDateStr(a.submittedAt ?? a.lastSavedAt ?? a.startedAt);
+    const bucket = dayMap.get(d);
+    if (!bucket) continue;
+    bucket.examAttemptCount += 1;
+    bucket.activeStudents.add(a.studentId);
+  }
+  for (const log of practiceLogs) {
+    const d = toShanghaiDateStr(log.createdAt);
+    const bucket = dayMap.get(d);
+    if (!bucket) continue;
+    bucket.practiceAnswerCount += 1;
+    bucket.activeStudents.add(log.studentId);
+  }
+
+  const days: MonitorHeatmapDay[] = Array.from(dayMap.entries()).map(([d, b]) => ({
+    date: d,
+    activeStudentCount: b.activeStudents.size,
+    totalActions: b.examAttemptCount + b.practiceAnswerCount,
+    examAttemptCount: b.examAttemptCount,
+    practiceAnswerCount: b.practiceAnswerCount,
+  }));
+
+  return {
+    classId: scope.classInfo.id,
+    selectedSubjectKey,
+    startDate,
+    endDate,
+    days,
   };
 }
 

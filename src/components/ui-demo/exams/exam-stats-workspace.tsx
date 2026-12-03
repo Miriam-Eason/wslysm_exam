@@ -57,6 +57,7 @@ type ExamMeta = {
   type: "EXAM" | "PRACTICE";
   deadline: string | null;
   isArchived: boolean;
+  paperId: number | null;
 };
 
 type StudentTableRow = StudentRow & {
@@ -248,6 +249,7 @@ export function ExamStatsWorkspace({
   const reduced = useReducedMotion() ?? false;
   const { toast } = useToastStack();
   const isDesktop = useMediaMatch("(min-width: 861px)", true);
+  const paperHref = exam.paperId !== null ? demoRoutes.paperDetail(exam.paperId) : null;
 
   const [stats, setStats] = useState<ExamStats>(initialStats);
   const [selectedClassId, setSelectedClassId] = useState<string>(
@@ -548,15 +550,19 @@ export function ExamStatsWorkspace({
         setExportDialogOpen(true);
       },
     },
-    {
-      id: "detail",
-      label: "查看考试详情",
-      icon: <FileText size={20} strokeWidth={1.75} aria-hidden={true} />,
-      onSelect: () => {
-        wakeRail();
-        router.push(demoRoutes.examDetail(exam.id));
-      },
-    },
+    ...(paperHref
+      ? [
+          {
+            id: "detail",
+            label: "查看试卷详情",
+            icon: <FileText size={20} strokeWidth={1.75} aria-hidden={true} />,
+            onSelect: () => {
+              wakeRail();
+              router.push(paperHref);
+            },
+          } satisfies FloatingButtonGroupItem,
+        ]
+      : []),
   ];
 
   const mainContent = (
@@ -596,14 +602,16 @@ export function ExamStatsWorkspace({
           title="当前班级范围暂无提交作答"
           description="统计图表与学生成绩将在首份作答提交后生成。"
           action={
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => router.push(demoRoutes.examDetail(exam.id))}
-            >
-              查看考试详情
-            </Button>
+            paperHref ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => router.push(paperHref)}
+              >
+                查看试卷详情
+              </Button>
+            ) : undefined
           }
         />
       ) : (
@@ -773,7 +781,7 @@ export function ExamStatsWorkspace({
               ariaLabel="考试统计导航"
               items={[
                 { label: "考试管理", href: demoRoutes.exams() },
-                { label: exam.name, href: demoRoutes.examDetail(exam.id) },
+                { label: exam.name, ...(paperHref ? { href: paperHref } : {}) },
                 { label: "成绩统计" },
               ]}
             />
@@ -815,18 +823,20 @@ export function ExamStatsWorkspace({
                 </div>
               )}
 
-              <ButtonGroup
-                size="sm"
-                label="统计操作"
-                items={[
-                  {
-                    id: "detail",
-                    label: "考试详情",
-                    icon: <FileText size={16} strokeWidth={1.75} aria-hidden={true} />,
-                    href: demoRoutes.examDetail(exam.id),
-                  },
-                ]}
-              />
+              {paperHref && (
+                <ButtonGroup
+                  size="sm"
+                  label="统计操作"
+                  items={[
+                    {
+                      id: "detail",
+                      label: "试卷详情",
+                      icon: <FileText size={16} strokeWidth={1.75} aria-hidden={true} />,
+                      href: paperHref,
+                    },
+                  ]}
+                />
+              )}
 
               <Button
                 type="button"

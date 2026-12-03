@@ -12,7 +12,8 @@ export const demoRoutes = {
   newExam: () => `${DEMO_ROUTE_PREFIX}/exams/new`,
   publishExam: (paperId: number | string) => `${DEMO_ROUTE_PREFIX}/exams/new?paperId=${paperId}`,
   examStats: (id: number | string) => `${DEMO_ROUTE_PREFIX}/exams/${id}/stats`,
+  monitor: () => `${DEMO_ROUTE_PREFIX}/monitor`,
+  monitorByClass: (classId: number | string) => `${DEMO_ROUTE_PREFIX}/monitor?classId=${classId}`,
   // 尚未重构的页面仍指向正式路由，保证无死链
   examDetail: (id: number | string) => `/teacher/exams/${id}`,
-  monitorByClass: (classId: number | string) => `/teacher/monitor?classId=${classId}`,
 } as const;
