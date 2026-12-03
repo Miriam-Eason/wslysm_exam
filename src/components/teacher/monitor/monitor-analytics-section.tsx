@@ -223,11 +223,16 @@ export function MonitorAnalyticsSection({
     />
   ) : null;
 
+  const trendWindowLabel =
+    overview.rangeInfo.range === "custom" && overview.rangeInfo.days >= 2
+      ? `${overview.rangeInfo.startDate.slice(5)} 至 ${overview.rangeInfo.endDate.slice(5)}`
+      : `近 ${dailyTrend.length} 天`;
+
   const sparkTrendNode = (
     <div className={isDesktop ? styles.sparkGrid : styles.mobileSparkList}>
       <div className={isDesktop ? styles.surfaceCard : styles.mobileSparkItem}>
         <Sparkline
-          label={`日活跃人数（近 ${dailyTrend.length} 天）`}
+          label={`日活跃人数（${trendWindowLabel}）`}
           data={activeSeries}
           labels={trendLabels}
           value={`${latestActive} 人`}
@@ -238,7 +243,7 @@ export function MonitorAnalyticsSection({
       </div>
       <div className={isDesktop ? styles.surfaceCard : styles.mobileSparkItem}>
         <Sparkline
-          label={`日答题量（近 ${dailyTrend.length} 天）`}
+          label={`日答题量（${trendWindowLabel}）`}
           data={actionsSeries}
           labels={trendLabels}
           value={`${latestActions} 次`}

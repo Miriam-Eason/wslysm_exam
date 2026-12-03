@@ -12,14 +12,24 @@ const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_GAP_MS = 15 * 60 * 1000;
 
-export type MonitorRangePreset = "today" | "yesterday" | "7d" | "30d" | "date";
+export const MAX_MONITOR_CUSTOM_RANGE_DAYS = 365;
+
+export type MonitorRangePreset = "today" | "yesterday" | "7d" | "30d" | "custom";
 export type StudentTimelineRangePreset = MonitorRangePreset | "all";
+
+export type MonitorRangeInput = {
+  range?: string | null;
+  date?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+};
 
 export type MonitorRangeInfo = {
   range: MonitorRangePreset;
   date: string;
   startDate: string;
   endDate: string;
+  days: number;
   label: string;
 };
 
@@ -216,41 +226,132 @@ function shiftShanghaiDate(dateStr: string, deltaDays: number): string {
   return new Date(base.getTime() + deltaDays * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function parseStrictDateStr(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null;
+  const parsed = new Date(`${trimmed}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().slice(0, 10) === trimmed ? trimmed : null;
+}
+
+export function diffShanghaiDays(startDate: string, endDate: string): number {
+  return Math.round(
+    (Date.parse(`${endDate}T00:00:00.000Z`) - Date.parse(`${startDate}T00:00:00.000Z`)) / DAY_MS,
+  );
+}
+
+const VALID_MONITOR_RANGES = new Set(["today", "yesterday", "7d", "30d", "custom", "date"]);
+
+export function validateMonitorRangeQuery(
+  input: MonitorRangeInput,
+  options?: { allowAll?: boolean },
+): string | null {
+  const rawRange = input.range?.trim() ?? "";
+  if (rawRange) {
+    const allowed = VALID_MONITOR_RANGES.has(rawRange) || (options?.allowAll && rawRange === "all");
+    if (!allowed) {
+      return "无效的统计周期参数";
+    }
+  }
+
+  const rawStart = input.startDate?.trim() ?? "";
+  const rawEnd = input.endDate?.trim() ?? "";
+  const rawDate = input.date?.trim() ?? "";
+
+  const validStart = rawStart ? parseStrictDateStr(rawStart) : null;
+  if (rawStart && !validStart) {
+    return "开始日期格式无效，应为 YYYY-MM-DD";
+  }
+
+  const validEnd = rawEnd ? parseStrictDateStr(rawEnd) : null;
+  if (rawEnd && !validEnd) {
+    return "结束日期格式无效，应为 YYYY-MM-DD";
+  }
+
+  const validDate = rawDate ? parseStrictDateStr(rawDate) : null;
+  if (rawDate && !validDate) {
+    return "日期格式无效，应为 YYYY-MM-DD";
+  }
+
+  if (rawRange === "custom" && !validStart && !validEnd && !validDate) {
+    return "自定义周期请提供开始日期和结束日期";
+  }
+
+  if (validStart && validEnd) {
+    if (validStart > validEnd) {
+      return "开始日期不能晚于结束日期";
+    }
+    const spanDays = diffShanghaiDays(validStart, validEnd) + 1;
+    if (spanDays > MAX_MONITOR_CUSTOM_RANGE_DAYS) {
+      return `自定义日期范围不能超过 ${MAX_MONITOR_CUSTOM_RANGE_DAYS} 天`;
+    }
+  }
+
+  return null;
+}
+
 export function resolveMonitorRange(
-  rangeRaw?: string | null,
-  dateRaw?: string | null,
+  input: MonitorRangeInput = {},
   now: Date = new Date(),
 ): MonitorRangeInfo & { startAt: Date; endAt: Date } {
   const todayStr = toShanghaiDateStr(now);
-  const validDate = dateRaw && /^\d{4}-\d{2}-\d{2}$/.test(dateRaw.trim()) ? dateRaw.trim() : null;
+  const yesterdayStr = shiftShanghaiDate(todayStr, -1);
+  const rangeRaw = input.range?.trim() ?? "";
+  const validStart = parseStrictDateStr(input.startDate);
+  const validEnd = parseStrictDateStr(input.endDate);
+  const validDate = parseStrictDateStr(input.date);
 
   let range: MonitorRangePreset = "today";
-  if (rangeRaw === "yesterday" || rangeRaw === "7d" || rangeRaw === "30d" || rangeRaw === "date") {
+  if (rangeRaw === "yesterday" || rangeRaw === "7d" || rangeRaw === "30d") {
     range = rangeRaw;
-  } else if (validDate && !rangeRaw) {
-    range = "date";
+  } else if (rangeRaw === "custom" || rangeRaw === "date") {
+    range = "custom";
+  } else if (!rangeRaw && (validStart || validEnd || validDate)) {
+    range = "custom";
   }
 
   let startDate = todayStr;
   let endDate = todayStr;
+  let days = 1;
   let label = `今天（${todayStr}）`;
 
   if (range === "yesterday") {
-    startDate = shiftShanghaiDate(todayStr, -1);
-    endDate = startDate;
+    startDate = yesterdayStr;
+    endDate = yesterdayStr;
+    days = 1;
     label = `昨天（${startDate}）`;
   } else if (range === "7d") {
     startDate = shiftShanghaiDate(todayStr, -6);
     endDate = todayStr;
+    days = 7;
     label = `近 7 天（${startDate} 至 ${endDate}）`;
   } else if (range === "30d") {
     startDate = shiftShanghaiDate(todayStr, -29);
     endDate = todayStr;
+    days = 30;
     label = `近 30 天（${startDate} 至 ${endDate}）`;
-  } else if (range === "date" && validDate) {
-    startDate = validDate;
-    endDate = validDate;
-    label = validDate === todayStr ? `今天（${validDate}）` : validDate;
+  } else if (range === "custom" && (validStart || validEnd || validDate)) {
+    startDate = validStart ?? validDate ?? validEnd!;
+    endDate = validEnd ?? validDate ?? validStart!;
+    if (startDate > endDate) {
+      [startDate, endDate] = [endDate, startDate];
+    }
+    const span = diffShanghaiDays(startDate, endDate) + 1;
+    if (span > MAX_MONITOR_CUSTOM_RANGE_DAYS) {
+      startDate = shiftShanghaiDate(endDate, -(MAX_MONITOR_CUSTOM_RANGE_DAYS - 1));
+    }
+    days = diffShanghaiDays(startDate, endDate) + 1;
+    if (days === 1) {
+      label =
+        startDate === todayStr
+          ? `今天（${startDate}）`
+          : startDate === yesterdayStr
+            ? `昨天（${startDate}）`
+            : startDate;
+    } else {
+      label = `${startDate} 至 ${endDate}（${days} 天）`;
+    }
   } else {
     range = "today";
   }
@@ -263,6 +364,7 @@ export function resolveMonitorRange(
     date: endDate,
     startDate,
     endDate,
+    days,
     label,
     startAt,
     endAt,
@@ -449,20 +551,18 @@ function resolvePreviousPeriod(rangeInfo: MonitorRangeInfo): {
   startAt: Date;
   endAt: Date;
 } {
-  let spanDays = 1;
+  const spanDays = Math.max(1, rangeInfo.days);
   let label = "较前一日";
   if (rangeInfo.range === "today") {
-    spanDays = 1;
     label = "较昨日";
   } else if (rangeInfo.range === "yesterday") {
-    spanDays = 1;
     label = "较前日";
   } else if (rangeInfo.range === "7d") {
-    spanDays = 7;
     label = "较前 7 天";
   } else if (rangeInfo.range === "30d") {
-    spanDays = 30;
     label = "较前 30 天";
+  } else if (spanDays > 1) {
+    label = `较前 ${spanDays} 天`;
   }
 
   const prevEndDate = shiftShanghaiDate(rangeInfo.startDate, -1);
@@ -499,12 +599,23 @@ function resolveParticipationType(examAttemptCount: number, practiceCount: numbe
 export async function getClassMonitorOverview(
   teacherId: number,
   classId: number,
-  options: { subjectKey?: string | null; range?: string | null; date?: string | null },
+  options: {
+    subjectKey?: string | null;
+    range?: string | null;
+    date?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+  },
 ): Promise<ClassMonitorOverview | null> {
   const scope = await loadTeacherClassScope(teacherId, classId);
   if (!scope) return null;
 
-  const { startAt, endAt, ...rangeInfo } = resolveMonitorRange(options.range, options.date);
+  const { startAt, endAt, ...rangeInfo } = resolveMonitorRange({
+    range: options.range,
+    date: options.date,
+    startDate: options.startDate,
+    endDate: options.endDate,
+  });
   const { selectedSubjectKey, exams, banks } = filterScopeBySubject(
     scope.scopedExams,
     scope.scopedBanks,
@@ -526,8 +637,16 @@ export async function getClassMonitorOverview(
   const examMap = new Map(exams.map((e) => [e.id, e]));
 
   const prevPeriod = resolvePreviousPeriod(rangeInfo);
-  const trendSpanDays = rangeInfo.range === "30d" ? 30 : 14;
-  const trendStartDate = shiftShanghaiDate(rangeInfo.endDate, -(trendSpanDays - 1));
+  let trendSpanDays = 14;
+  let trendStartDate = shiftShanghaiDate(rangeInfo.endDate, -(trendSpanDays - 1));
+  if (rangeInfo.range === "custom" && rangeInfo.days >= 2) {
+    trendSpanDays = rangeInfo.days;
+    trendStartDate = rangeInfo.startDate;
+  } else if (rangeInfo.range === "30d") {
+    trendSpanDays = 30;
+    trendStartDate = rangeInfo.startDate;
+  }
+  const reuseCurrentForTrend = trendStartDate === rangeInfo.startDate;
   const trendStartAt = new Date(`${trendStartDate}T00:00:00.000+08:00`);
 
   const hasExams = studentIds.length > 0 && examIds.length > 0;
@@ -538,8 +657,8 @@ export async function getClassMonitorOverview(
     practiceLogs,
     prevAttempts,
     prevPracticeLogs,
-    trendAttempts,
-    trendPracticeLogs,
+    fetchedTrendAttempts,
+    fetchedTrendPracticeLogs,
   ] = await Promise.all([
     hasExams
       ? prisma.attempt.findMany({
@@ -598,7 +717,7 @@ export async function getClassMonitorOverview(
           },
         })
       : Promise.resolve([]),
-    hasExams
+    !reuseCurrentForTrend && hasExams
       ? prisma.attempt.findMany({
           where: buildAttemptWhere(examIds, studentIds, trendStartAt, endAt),
           select: {
@@ -609,7 +728,7 @@ export async function getClassMonitorOverview(
           },
         })
       : Promise.resolve([]),
-    hasBanks
+    !reuseCurrentForTrend && hasBanks
       ? prisma.selfPracticeLog.findMany({
           where: {
             bankId: { in: bankIds },
@@ -623,6 +742,9 @@ export async function getClassMonitorOverview(
         })
       : Promise.resolve([]),
   ]);
+
+  const trendAttempts = reuseCurrentForTrend ? attempts : fetchedTrendAttempts;
+  const trendPracticeLogs = reuseCurrentForTrend ? practiceLogs : fetchedTrendPracticeLogs;
 
   // 0-23 时柱状分桶（东八区）
   const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
@@ -1019,7 +1141,13 @@ export async function getStudentMonitorTimeline(
   teacherId: number,
   classId: number,
   studentId: number,
-  options: { subjectKey?: string | null; range?: string | null; date?: string | null },
+  options: {
+    subjectKey?: string | null;
+    range?: string | null;
+    date?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+  },
 ): Promise<StudentMonitorTimeline | null> {
   const scope = await loadTeacherClassScope(teacherId, classId);
   if (!scope) return null;
@@ -1044,10 +1172,16 @@ export async function getStudentMonitorTimeline(
       date: todayStr,
       startDate: "",
       endDate: todayStr,
+      days: 0,
       label: "全部时间",
     };
   } else {
-    const resolved = resolveMonitorRange(options.range, options.date);
+    const resolved = resolveMonitorRange({
+      range: options.range,
+      date: options.date,
+      startDate: options.startDate,
+      endDate: options.endDate,
+    });
     startAt = resolved.startAt;
     endAt = resolved.endAt;
     rangeInfo = {
@@ -1055,6 +1189,7 @@ export async function getStudentMonitorTimeline(
       date: resolved.date,
       startDate: resolved.startDate,
       endDate: resolved.endDate,
+      days: resolved.days,
       label: resolved.label,
     };
   }

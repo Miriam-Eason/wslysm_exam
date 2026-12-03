@@ -20,6 +20,8 @@ export default async function TeacherMonitorPage({
     subject?: string;
     range?: string;
     date?: string;
+    startDate?: string;
+    endDate?: string;
   }>;
 }) {
   const session = await requireRole("teacher");
@@ -55,7 +57,15 @@ export default async function TeacherMonitorPage({
   const now = new Date();
   const todayDate = toShanghaiDateStr(now);
   const serverNowMs = now.getTime();
-  const resolvedRange = resolveMonitorRange(sp.range, sp.date, now);
+  const resolvedRange = resolveMonitorRange(
+    {
+      range: sp.range,
+      date: sp.date,
+      startDate: sp.startDate,
+      endDate: sp.endDate,
+    },
+    now,
+  );
   const initialSubjectParam = sp.subject?.trim() || "all";
 
   const [initialOverview, initialHeatmap] =
@@ -64,7 +74,8 @@ export default async function TeacherMonitorPage({
           getClassMonitorOverview(teacherId, initialClassId, {
             subjectKey: initialSubjectParam,
             range: resolvedRange.range,
-            date: resolvedRange.date,
+            startDate: resolvedRange.startDate,
+            endDate: resolvedRange.endDate,
           }),
           getClassMonitorHeatmap(teacherId, initialClassId, {
             subjectKey: initialSubjectParam,
@@ -86,7 +97,8 @@ export default async function TeacherMonitorPage({
       initialClassId={initialClassId}
       initialSubjectKey={initialOverview?.selectedSubjectKey ?? "all"}
       initialRange={initialOverview?.rangeInfo.range ?? resolvedRange.range}
-      initialDate={initialOverview?.rangeInfo.date ?? resolvedRange.date}
+      initialStartDate={initialOverview?.rangeInfo.startDate ?? resolvedRange.startDate}
+      initialEndDate={initialOverview?.rangeInfo.endDate ?? resolvedRange.endDate}
       todayDate={todayDate}
       serverNowMs={serverNowMs}
       initialOverview={initialOverview}

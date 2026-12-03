@@ -77,3 +77,20 @@ export function formatLocalDateStr(date: Date): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+export function shiftLocalDateStr(dateStr: string, deltaDays: number): string {
+  const base = parseLocalDate(dateStr);
+  if (!base) return dateStr;
+  return formatLocalDateStr(
+    new Date(base.getFullYear(), base.getMonth(), base.getDate() + deltaDays),
+  );
+}
+
+export function diffLocalDateDays(startStr: string, endStr: string): number {
+  const s = parseLocalDate(startStr);
+  const e = parseLocalDate(endStr);
+  if (!s || !e) return 0;
+  const sUtc = Date.UTC(s.getFullYear(), s.getMonth(), s.getDate());
+  const eUtc = Date.UTC(e.getFullYear(), e.getMonth(), e.getDate());
+  return Math.round((eUtc - sUtc) / 86_400_000);
+}

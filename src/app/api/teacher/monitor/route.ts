@@ -2,7 +2,7 @@
 import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { getClassMonitorOverview } from "@/lib/teacher-monitor";
+import { getClassMonitorOverview, validateMonitorRangeQuery } from "@/lib/teacher-monitor";
 
 export async function GET(req: NextRequest) {
   const g = await requireApiRole("teacher");
@@ -14,10 +14,20 @@ export async function GET(req: NextRequest) {
     return fail("VALIDATION", "请选择有效的授课班级");
   }
 
-  const overview = await getClassMonitorOverview(g.userId, classId, {
-    subjectKey: sp.get("subject"),
+  const rangeInput = {
     range: sp.get("range"),
     date: sp.get("date"),
+    startDate: sp.get("startDate"),
+    endDate: sp.get("endDate"),
+  };
+  const rangeErr = validateMonitorRangeQuery(rangeInput);
+  if (rangeErr) {
+    return fail("VALIDATION", rangeErr);
+  }
+
+  const overview = await getClassMonitorOverview(g.userId, classId, {
+    subjectKey: sp.get("subject"),
+    ...rangeInput,
   });
   if (!overview) {
     return fail("FORBIDDEN", "班级不存在或未加入你的授课列表");

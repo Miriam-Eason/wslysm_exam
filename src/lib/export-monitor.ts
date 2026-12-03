@@ -21,6 +21,8 @@ export type MonitorExportOptions = {
   subjectKey?: string | null;
   range?: string | null;
   date?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
   sortBy?: MonitorExportSortKey;
   sortDir?: "asc" | "desc";
   showIndex?: boolean;
@@ -226,6 +228,8 @@ export async function buildMonitorAnalysisWorkbook(
     subjectKey: options.subjectKey,
     range: options.range,
     date: options.date,
+    startDate: options.startDate,
+    endDate: options.endDate,
   });
   if (!overview) return null;
 
@@ -628,7 +632,10 @@ export async function buildMonitorAnalysisWorkbook(
   summaryWs.mergeCells(cursor, 1, cursor, summaryCols);
   summaryWs.getRow(cursor).height = 22;
   const s4 = summaryWs.getCell(cursor, 1);
-  s4.value = `四、近期学习日走势（近 ${overview.dailyTrend.length} 天）`;
+  s4.value =
+    overview.rangeInfo.range === "custom" && overview.rangeInfo.days >= 2
+      ? `四、所选周期日趋势（${overview.rangeInfo.startDate} 至 ${overview.rangeInfo.endDate}）`
+      : `四、近期学习日走势（近 ${overview.dailyTrend.length} 天）`;
   s4.font = { name: FONT_FAMILY, size: 10, bold: true, color: { argb: PALETTE.sectionText } };
   s4.fill = { type: "pattern", pattern: "solid", fgColor: { argb: PALETTE.sectionBg } };
   s4.alignment = { vertical: "middle", horizontal: "left" };

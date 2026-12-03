@@ -17,7 +17,12 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Alert } from "@/components/arc/alert/alert";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
-import { DatePicker } from "@/components/arc/date-picker/date-picker";
+import {
+  DateRangePicker,
+  type DateRange,
+  type DateRangePickerI18n,
+  type DateRangePreset,
+} from "@/components/arc/date-range-picker/date-range-picker";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import {
   ExpandingSearch,
@@ -52,11 +57,13 @@ import type {
   MonitorStudentRow,
 } from "@/lib/teacher-monitor";
 import {
+  diffLocalDateDays,
   formatClockFromMs,
   formatDateTime,
   formatDuration,
   formatLocalDateStr,
   parseLocalDate,
+  shiftLocalDateStr,
 } from "./formatters";
 import { MonitorAnalyticsSection } from "./monitor-analytics-section";
 import { MonitorExportDialog } from "./monitor-export-dialog";
@@ -85,12 +92,67 @@ const PARTICIPATION_LABEL: Record<MonitorParticipationType, string> = {
   inactive: "未学习",
 };
 
-const RANGE_PRESETS: Array<{ value: Exclude<MonitorRangePreset, "date">; label: string }> = [
+const RANGE_PRESETS: Array<{ value: Exclude<MonitorRangePreset, "custom">; label: string }> = [
   { value: "today", label: "今天" },
   { value: "yesterday", label: "昨天" },
   { value: "7d", label: "近 7 天" },
   { value: "30d", label: "近 30 天" },
 ];
+
+const addLocalDays = (date: Date, amount: number) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate() + amount);
+
+const DATE_RANGE_PRESETS: DateRangePreset[] = [
+  { label: "今天", range: (today) => ({ start: today, end: today }) },
+  { label: "昨天", range: (today) => ({ start: addLocalDays(today, -1), end: addLocalDays(today, -1) }) },
+  { label: "近 7 天", range: (today) => ({ start: addLocalDays(today, -6), end: today }) },
+  { label: "近 30 天", range: (today) => ({ start: addLocalDays(today, -29), end: today }) },
+  { label: "近 14 天", range: (today) => ({ start: addLocalDays(today, -13), end: today }) },
+  {
+    label: "本月",
+    range: (today) => ({
+      start: new Date(today.getFullYear(), today.getMonth(), 1),
+      end: today,
+    }),
+  },
+  {
+    label: "上月",
+    range: (today) => ({
+      start: new Date(today.getFullYear(), today.getMonth() - 1, 1),
+      end: new Date(today.getFullYear(), today.getMonth(), 0),
+    }),
+  },
+];
+
+function formatPickerDateCN(date: Date): string {
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+}
+
+function formatPickerRangeCN(range: DateRange): string {
+  const { start, end } = range;
+  const startStr = formatPickerDateCN(start);
+  const endStr =
+    start.getFullYear() === end.getFullYear()
+      ? `${end.getMonth() + 1}月${end.getDate()}日`
+      : formatPickerDateCN(end);
+  return `${startStr} 至 ${endStr}`;
+}
+
+const DATE_RANGE_I18N: DateRangePickerI18n = {
+  presetsLabel: "快捷周期",
+  prevMonth: "上个月",
+  nextMonth: "下个月",
+  noDates: "未选择日期",
+  dayOne: "天",
+  dayOther: "天",
+  pickEnd: "请选择结束日期",
+  startPrefix: "开始日期",
+  chooseEnd: "请选择结束日期",
+  cancel: "取消",
+  apply: "应用",
+  formatDate: formatPickerDateCN,
+  formatRange: formatPickerRangeCN,
+};
 
 function sortStudents(rows: StudentTableRow[], sort: SortState): StudentTableRow[] {
   const dir = sort.direction === "asc" ? 1 : -1;
@@ -146,7 +208,8 @@ export function MonitorWorkspace({
   initialClassId,
   initialSubjectKey,
   initialRange,
-  initialDate,
+  initialStartDate,
+  initialEndDate,
   todayDate,
   serverNowMs,
   initialOverview,
@@ -159,7 +222,8 @@ export function MonitorWorkspace({
   initialClassId: number | null;
   initialSubjectKey: string;
   initialRange: MonitorRangePreset;
-  initialDate: string;
+  initialStartDate: string;
+  initialEndDate: string;
   todayDate: string;
   serverNowMs: number;
   initialOverview: ClassMonitorOverview | null;
@@ -173,7 +237,8 @@ export function MonitorWorkspace({
   const [classId, setClassId] = useState<number>(initialClassId ?? 0);
   const [subjectKey, setSubjectKey] = useState<string>(initialSubjectKey);
   const [range, setRange] = useState<MonitorRangePreset>(initialRange);
-  const [date, setDate] = useState<string>(initialDate);
+  const [startDate, setStartDate] = useState<string>(initialStartDate);
+  const [endDate, setEndDate] = useState<string>(initialEndDate);
 
   const [overview, setOverview] = useState<ClassMonitorOverview | null>(initialOverview);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(false);
@@ -210,11 +275,12 @@ export function MonitorWorkspace({
 
   const mobileScrollRef = useRef<HTMLDivElement>(null);
   const mobileSearchHostRef = useRef<HTMLDivElement>(null);
+  const mobileSheetStackRef = useRef<HTMLDivElement>(null);
   const searchExpandedStartedRef = useRef(false);
   const lastScrollTopRef = useRef(0);
   const overviewRequestKeyRef = useRef<string>(
     initialClassId !== null
-      ? `${initialClassId}:${initialSubjectKey}:${initialRange}:${initialDate}`
+      ? `${initialClassId}:${initialSubjectKey}:${initialRange}:${initialStartDate}:${initialEndDate}`
       : "",
   );
   const heatmapRequestKeyRef = useRef<string>(
@@ -288,17 +354,21 @@ export function MonitorWorkspace({
     sp.set("classId", String(classId));
     if (subjectKey !== "all") sp.set("subject", subjectKey);
     if (range !== "today") sp.set("range", range);
-    if (range === "date" && date) sp.set("date", date);
+    if (range === "custom" && startDate && endDate) {
+      sp.set("startDate", startDate);
+      sp.set("endDate", endDate);
+    }
     const nextUrl = `${window.location.pathname}?${sp.toString()}`;
     window.history.replaceState(null, "", nextUrl);
-  }, [classId, subjectKey, range, date]);
+  }, [classId, subjectKey, range, startDate, endDate]);
 
   const fetchOverview = useCallback(
     async (
       targetClassId: number,
       targetSubject: string,
       targetRange: MonitorRangePreset,
-      targetDate: string,
+      targetStartDate: string,
+      targetEndDate: string,
       signal?: AbortSignal,
     ) => {
       setOverviewLoading(true);
@@ -308,7 +378,9 @@ export function MonitorWorkspace({
           classId: String(targetClassId),
           subject: targetSubject,
           range: targetRange,
-          ...(targetRange === "date" ? { date: targetDate } : {}),
+          ...(targetRange === "custom" && targetStartDate && targetEndDate
+            ? { startDate: targetStartDate, endDate: targetEndDate }
+            : {}),
         });
         const res = await fetch(`/api/teacher/monitor?${sp.toString()}`, { signal });
         const json = await res.json();
@@ -365,15 +437,15 @@ export function MonitorWorkspace({
   // 总览数据随筛选变更加载
   useEffect(() => {
     if (!classId) return;
-    const key = `${classId}:${subjectKey}:${range}:${date}`;
+    const key = `${classId}:${subjectKey}:${range}:${startDate}:${endDate}`;
     if (overviewRequestKeyRef.current === key) {
       return;
     }
     overviewRequestKeyRef.current = key;
     const controller = new AbortController();
-    void fetchOverview(classId, subjectKey, range, date, controller.signal);
+    void fetchOverview(classId, subjectKey, range, startDate, endDate, controller.signal);
     return () => controller.abort();
-  }, [classId, subjectKey, range, date, fetchOverview]);
+  }, [classId, subjectKey, range, startDate, endDate, fetchOverview]);
 
   // 热力图仅在切换班级或课程时加载
   useEffect(() => {
@@ -393,7 +465,7 @@ export function MonitorWorkspace({
     setRefreshing(true);
     try {
       await Promise.all([
-        fetchOverview(classId, subjectKey, range, date),
+        fetchOverview(classId, subjectKey, range, startDate, endDate),
         fetchHeatmap(classId, subjectKey),
       ]);
       toast({ type: "success", title: "学情数据已刷新" });
@@ -420,17 +492,83 @@ export function MonitorWorkspace({
     setPage(1);
   }
 
-  function handleSelectHeatmapDate(clickedDate: string) {
-    if (range === "date" && date === clickedDate) {
-      setRange("today");
-      setDate(todayDate);
-      setPage(1);
-      return;
+  function applyPresetRange(preset: Exclude<MonitorRangePreset, "custom">) {
+    if (preset === "today") {
+      setStartDate(todayDate);
+      setEndDate(todayDate);
+    } else if (preset === "yesterday") {
+      const y = shiftLocalDateStr(todayDate, -1);
+      setStartDate(y);
+      setEndDate(y);
+    } else if (preset === "7d") {
+      setStartDate(shiftLocalDateStr(todayDate, -6));
+      setEndDate(todayDate);
+    } else {
+      setStartDate(shiftLocalDateStr(todayDate, -29));
+      setEndDate(todayDate);
     }
-    setDate(clickedDate);
-    setRange("date");
+    setRange(preset);
     setPage(1);
   }
+
+  function applyDateRange(next: DateRange, closeMobileSheet = false) {
+    let s = formatLocalDateStr(next.start);
+    let e = formatLocalDateStr(next.end);
+    if (s > e) {
+      [s, e] = [e, s];
+    }
+    if (e > todayDate) {
+      e = todayDate;
+      if (s > e) s = e;
+    }
+    if (diffLocalDateDays(s, e) + 1 > 365) {
+      toast({ type: "error", title: "自定义日期范围最多支持 365 天" });
+      return;
+    }
+
+    const yesterday = shiftLocalDateStr(todayDate, -1);
+    const sevenDaysStart = shiftLocalDateStr(todayDate, -6);
+    const thirtyDaysStart = shiftLocalDateStr(todayDate, -29);
+
+    let nextPreset: MonitorRangePreset = "custom";
+    if (s === todayDate && e === todayDate) {
+      nextPreset = "today";
+    } else if (s === yesterday && e === yesterday) {
+      nextPreset = "yesterday";
+    } else if (s === sevenDaysStart && e === todayDate) {
+      nextPreset = "7d";
+    } else if (s === thirtyDaysStart && e === todayDate) {
+      nextPreset = "30d";
+    }
+
+    setStartDate(s);
+    setEndDate(e);
+    setRange(nextPreset);
+    setPage(1);
+    if (closeMobileSheet) {
+      setMobileFilterOpen(false);
+    }
+  }
+
+  function handleSelectHeatmapDate(clickedDate: string) {
+    if (range === "custom" && startDate === clickedDate && endDate === clickedDate) {
+      applyPresetRange("today");
+      return;
+    }
+    setStartDate(clickedDate);
+    setEndDate(clickedDate);
+    setRange("custom");
+    setPage(1);
+  }
+
+  const pickerValue = useMemo<DateRange | null>(() => {
+    const start = parseLocalDate(startDate);
+    const end = parseLocalDate(endDate);
+    if (!start || !end) return null;
+    return { start, end };
+  }, [startDate, endDate]);
+
+  const maxPickerDate = useMemo(() => parseLocalDate(todayDate), [todayDate]);
 
   const classOptions = useMemo(
     () =>
@@ -677,7 +815,7 @@ export function MonitorWorkspace({
             type="button"
             variant="secondary"
             size="sm"
-            onClick={() => void fetchOverview(classId, subjectKey, range, date)}
+            onClick={() => void fetchOverview(classId, subjectKey, range, startDate, endDate)}
           >
             <RotateCcw size={16} strokeWidth={1.75} aria-hidden={true} />
             <span>重试加载</span>
@@ -698,7 +836,7 @@ export function MonitorWorkspace({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => void fetchOverview(classId, subjectKey, range, date)}
+                onClick={() => void fetchOverview(classId, subjectKey, range, startDate, endDate)}
               >
                 <RotateCcw size={16} strokeWidth={1.75} aria-hidden={true} />
                 <span>重试加载</span>
@@ -713,7 +851,7 @@ export function MonitorWorkspace({
           heatmapLoading={heatmapLoading}
           heatmapError={heatmapError}
           onRetryHeatmap={() => void fetchHeatmap(classId, subjectKey)}
-          selectedDate={range === "date" ? date : null}
+          selectedDate={range === "custom" && startDate === endDate ? startDate : null}
           onSelectHeatmapDate={handleSelectHeatmapDate}
           activeParticipation={activeParticipation}
           onParticipationChange={(next) => {
@@ -962,34 +1100,25 @@ export function MonitorWorkspace({
 
               <SegmentedControl
                 label="统计周期"
-                value={range === "date" ? "" : range}
+                value={range === "custom" ? "" : range}
                 onValueChange={(next) => {
-                  setRange(next as Exclude<MonitorRangePreset, "date">);
-                  setPage(1);
+                  applyPresetRange(next as Exclude<MonitorRangePreset, "custom">);
                 }}
                 options={RANGE_PRESETS}
               />
 
-              <div className={`${styles.datePickerField} arcSrLabelField`}>
-                <DatePicker
-                  label="按指定日期查看"
-                  placeholder="指定日期"
+              <div className={styles.datePickerField}>
+                <DateRangePicker
+                  label="选择日期范围"
+                  placeholder="选择日期范围"
                   locale="zh-CN"
-                  format={{ month: "numeric", day: "numeric", year: "numeric" }}
-                  value={range === "date" ? parseLocalDate(date) : undefined}
-                  maxDate={parseLocalDate(todayDate)}
-                  showToday
-                  onChange={(nextDate) => {
-                    if (!nextDate) {
-                      setRange("today");
-                      setDate(todayDate);
-                      setPage(1);
-                      return;
-                    }
-                    setDate(formatLocalDateStr(nextDate));
-                    setRange("date");
-                    setPage(1);
-                  }}
+                  months={1}
+                  weekStartsOn={1}
+                  value={pickerValue}
+                  maxDate={maxPickerDate}
+                  presets={DATE_RANGE_PRESETS}
+                  i18n={DATE_RANGE_I18N}
+                  onChange={(nextRange) => applyDateRange(nextRange)}
                 />
               </div>
 
@@ -1177,12 +1306,44 @@ export function MonitorWorkspace({
         open={mobileFilterOpen}
         onOpenChange={setMobileFilterOpen}
         title="筛选班级与周期"
-        detents={[0.62, 0.88]}
+        detents={[0.88]}
         closeLabel="关闭"
       >
-        <div className={styles.sheetStack}>
+        <div ref={mobileSheetStackRef} className={styles.sheetStack}>
           {classes.length > 0 && (
             <>
+              <div className={styles.sheetField}>
+                <span className={styles.sheetLabel}>统计周期</span>
+                <SegmentedControl
+                  label="统计周期"
+                  fullWidth
+                  value={range === "custom" ? "" : range}
+                  onValueChange={(next) => {
+                    applyPresetRange(next as Exclude<MonitorRangePreset, "custom">);
+                  }}
+                  options={RANGE_PRESETS}
+                />
+              </div>
+
+              <div className={styles.sheetField}>
+                <span className={styles.sheetLabel}>日期范围</span>
+                <div className={styles.mobileRangeWrap}>
+                  <DateRangePicker
+                    label="选择日期范围"
+                    placeholder="选择日期范围"
+                    locale="zh-CN"
+                    months={1}
+                    weekStartsOn={1}
+                    value={pickerValue}
+                    maxDate={maxPickerDate}
+                    presets={DATE_RANGE_PRESETS}
+                    i18n={DATE_RANGE_I18N}
+                    boundary={() => mobileSheetStackRef.current}
+                    onChange={(nextRange) => applyDateRange(nextRange, true)}
+                  />
+                </div>
+              </div>
+
               <Select
                 label="授课班级"
                 value={String(classId)}
@@ -1200,42 +1361,6 @@ export function MonitorWorkspace({
                   handleSelectSubject(next);
                 }}
               />
-
-              <div className={styles.sheetField}>
-                <span className={styles.sheetLabel}>统计周期</span>
-                <SegmentedControl
-                  label="统计周期"
-                  fullWidth
-                  value={range === "date" ? "" : range}
-                  onValueChange={(next) => {
-                    setRange(next as Exclude<MonitorRangePreset, "date">);
-                    setPage(1);
-                  }}
-                  options={RANGE_PRESETS}
-                />
-              </div>
-
-              <DatePicker
-                label="指定日期"
-                placeholder="选择单日查看"
-                locale="zh-CN"
-                format={{ month: "numeric", day: "numeric", year: "numeric" }}
-                value={range === "date" ? parseLocalDate(date) : undefined}
-                maxDate={parseLocalDate(todayDate)}
-                showToday
-                onChange={(nextDate) => {
-                  if (!nextDate) {
-                    setRange("today");
-                    setDate(todayDate);
-                    setPage(1);
-                    return;
-                  }
-                  setDate(formatLocalDateStr(nextDate));
-                  setRange("date");
-                  setPage(1);
-                  setMobileFilterOpen(false);
-                }}
-              />
             </>
           )}
         </div>
@@ -1248,7 +1373,8 @@ export function MonitorWorkspace({
           classId={classId}
           subjectKey={subjectKey}
           range={range}
-          date={date}
+          startDate={startDate}
+          endDate={endDate}
           serverNowMs={serverNowMs}
           isDesktop={isDesktop}
           onClose={() => setSelectedStudent(null)}
@@ -1263,7 +1389,8 @@ export function MonitorWorkspace({
           overview={overview}
           subjectKey={subjectKey}
           range={range}
-          date={date}
+          startDate={startDate}
+          endDate={endDate}
           filteredRows={tableRows}
           allRows={allSortedRows}
           hasActiveFilter={hasActiveStudentFilter}

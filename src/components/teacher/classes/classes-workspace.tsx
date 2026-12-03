@@ -73,12 +73,14 @@ export function ClassesWorkspace({
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [desktopSearchExpanded, setDesktopSearchExpanded] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [railHovering, setRailHovering] = useState(false);
   const [railActivityTick, setRailActivityTick] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
   const mobileScrollRef = useRef<HTMLDivElement>(null);
+  const desktopSearchHostRef = useRef<HTMLDivElement>(null);
   const mobileSearchHostRef = useRef<HTMLDivElement>(null);
   const searchExpandedStartedRef = useRef(false);
   const lastScrollTopRef = useRef(0);
@@ -195,6 +197,15 @@ export function ClassesWorkspace({
         icon: <Plus size={16} strokeWidth={1.75} aria-hidden={true} />,
       }));
   }, [schoolClasses]);
+
+  function handleExpandDesktopSearch() {
+    const trigger = desktopSearchHostRef.current?.querySelector<HTMLButtonElement>(
+      "button[aria-label]",
+    );
+    if (trigger && !trigger.hidden) {
+      trigger.click();
+    }
+  }
 
   function handleSelectSchoolClass(item: ExpandingSearchItem) {
     const found = schoolClasses.find((c) => String(c.id) === item.id);
@@ -339,7 +350,7 @@ export function ClassesWorkspace({
     },
     {
       id: "search",
-      label: "加入已有班级",
+      label: "添加授课班级",
       icon: <Search size={20} strokeWidth={1.75} aria-hidden={true} />,
       pressed: mobileSearchOpen,
       onSelect: () => {
@@ -421,7 +432,7 @@ export function ClassesWorkspace({
         <EmptyState
           icon={<Users size={20} strokeWidth={1.75} aria-hidden={true} />}
           title="还没有授课的班级"
-          description="新建一个班级，或通过右上角搜索全校已有班级并加入授课。"
+          description="新建一个班级，或点击「添加授课班级」搜索全校已有班级并加入授课。"
           action={
             <Button type="button" variant="primary" size="md" onClick={openCreateDialog}>
               <Plus size={16} strokeWidth={1.75} aria-hidden={true} />
@@ -520,19 +531,30 @@ export function ClassesWorkspace({
           </div>
 
           <div className={styles.desktopToolbar}>
-            <div className={styles.searchHost}>
+            <div ref={desktopSearchHostRef} className={styles.searchHost}>
               <ExpandingSearch
-                label="加入已有班级"
+                label="添加授课班级"
                 placeholder="搜全校班级名或创建者..."
-                anchor="end"
+                anchor="start"
                 expandedWidth={340}
                 maxResults={8}
                 items={searchItems}
                 suggestions={searchSuggestions}
                 suggestionsLabel="可加入的全校班级"
                 emptyHint="未找到匹配班级，可直接点击新建班级。"
+                onExpandedChange={setDesktopSearchExpanded}
                 onSelect={handleSelectSchoolClass}
               />
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden={true}
+                className={styles.searchHint}
+                data-hidden={desktopSearchExpanded ? "true" : undefined}
+                onClick={handleExpandDesktopSearch}
+              >
+                添加授课班级
+              </button>
             </div>
 
             <Button type="button" variant="primary" size="md" onClick={openCreateDialog}>
@@ -582,7 +604,7 @@ export function ClassesWorkspace({
           >
             <div ref={mobileSearchHostRef} className={styles.mobileSearchHost}>
               <ExpandingSearch
-                label="加入已有班级"
+                label="添加授课班级"
                 placeholder="输入全校班级名或创建者"
                 anchor="center"
                 expandedWidth={420}

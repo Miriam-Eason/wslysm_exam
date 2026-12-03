@@ -43,7 +43,8 @@ export function MonitorExportDialog({
   overview,
   subjectKey,
   range,
-  date,
+  startDate,
+  endDate,
   filteredRows,
   allRows,
   hasActiveFilter,
@@ -57,7 +58,8 @@ export function MonitorExportDialog({
   overview: ClassMonitorOverview;
   subjectKey: string;
   range: MonitorRangePreset;
-  date: string;
+  startDate: string;
+  endDate: string;
   filteredRows: MonitorSheetRow[];
   allRows: MonitorSheetRow[];
   hasActiveFilter: boolean;
@@ -158,7 +160,7 @@ export function MonitorExportDialog({
         classId: String(overview.classInfo.id),
         subject: subjectKey,
         range,
-        ...(range === "date" ? { date } : {}),
+        ...(range === "custom" ? { startDate, endDate } : {}),
         sortBy: sortState.key,
         sortDir: sortState.direction,
         showIndex: showIndex ? "1" : "0",

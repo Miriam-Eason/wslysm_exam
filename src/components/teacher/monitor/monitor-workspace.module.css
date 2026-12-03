@@ -136,7 +136,7 @@
 }
 
 .datePickerField {
-  width: 168px;
+  flex: none;
   min-width: 0;
 }
 
@@ -537,6 +537,12 @@
   font-size: var(--text-xs);
   font-weight: 500;
   color: var(--text-secondary);
+}
+
+.mobileRangeWrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

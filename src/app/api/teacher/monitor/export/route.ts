@@ -7,7 +7,7 @@ import {
   type MonitorExportSortKey,
   type MonitorExportStatusFilter,
 } from "@/lib/export-monitor";
-import type { MonitorParticipationType } from "@/lib/teacher-monitor";
+import { validateMonitorRangeQuery, type MonitorParticipationType } from "@/lib/teacher-monitor";
 
 const VALID_SORT_KEYS = new Set<MonitorExportSortKey>([
   "studentNo",
@@ -57,10 +57,20 @@ export async function GET(req: NextRequest) {
       ? (partParam as MonitorParticipationType)
       : null;
 
-  const result = await buildMonitorAnalysisWorkbook(g.userId, classId, {
-    subjectKey: sp.get("subject"),
+  const rangeInput = {
     range: sp.get("range"),
     date: sp.get("date"),
+    startDate: sp.get("startDate"),
+    endDate: sp.get("endDate"),
+  };
+  const rangeErr = validateMonitorRangeQuery(rangeInput);
+  if (rangeErr) {
+    return fail("VALIDATION", rangeErr);
+  }
+
+  const result = await buildMonitorAnalysisWorkbook(g.userId, classId, {
+    subjectKey: sp.get("subject"),
+    ...rangeInput,
     sortBy,
     sortDir,
     showIndex,

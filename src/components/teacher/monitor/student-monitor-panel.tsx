@@ -88,7 +88,8 @@ function StudentPanelBody({
   classId,
   subjectKey,
   range,
-  date,
+  startDate,
+  endDate,
   initialNowMs,
   allowFilters,
 }: {
@@ -96,7 +97,8 @@ function StudentPanelBody({
   classId: number;
   subjectKey: string;
   range: StudentTimelineRangePreset;
-  date: string;
+  startDate: string;
+  endDate: string;
   initialNowMs: number;
   allowFilters: boolean;
 }) {
@@ -140,7 +142,9 @@ function StudentPanelBody({
           classId: String(classId),
           subject: effectiveSubjectKey,
           range: effectiveRange,
-          ...(effectiveRange === "date" && date ? { date } : {}),
+          ...(effectiveRange === "custom" && startDate && endDate
+            ? { startDate, endDate }
+            : {}),
         });
         const res = await fetch(
           `/api/teacher/monitor/students/${student.studentId}?${sp.toString()}`,
@@ -166,7 +170,7 @@ function StudentPanelBody({
     }
     void load();
     return () => controller.abort();
-  }, [student.studentId, classId, effectiveSubjectKey, effectiveRange, date, timelineTick]);
+  }, [student.studentId, classId, effectiveSubjectKey, effectiveRange, startDate, endDate, timelineTick]);
 
   useEffect(() => {
     if (!attemptTarget) return;
@@ -610,7 +614,8 @@ export function StudentMonitorPanel({
   classId,
   subjectKey = "all",
   range = "30d",
-  date = "",
+  startDate = "",
+  endDate = "",
   serverNowMs,
   isDesktop,
   allowFilters = false,
@@ -620,7 +625,8 @@ export function StudentMonitorPanel({
   classId: number;
   subjectKey?: string;
   range?: StudentTimelineRangePreset;
-  date?: string;
+  startDate?: string;
+  endDate?: string;
   serverNowMs: number;
   isDesktop: boolean;
   allowFilters?: boolean;
@@ -641,13 +647,14 @@ export function StudentMonitorPanel({
       key={
         allowFilters
           ? `${renderedStudent.studentId}-${classId}`
-          : `${renderedStudent.studentId}-${classId}-${subjectKey}-${range}-${date}`
+          : `${renderedStudent.studentId}-${classId}-${subjectKey}-${range}-${startDate}-${endDate}`
       }
       student={renderedStudent}
       classId={classId}
       subjectKey={subjectKey}
       range={range}
-      date={date}
+      startDate={startDate}
+      endDate={endDate}
       initialNowMs={serverNowMs}
       allowFilters={allowFilters}
     />

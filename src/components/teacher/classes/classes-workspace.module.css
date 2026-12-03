@@ -93,7 +93,7 @@
   .desktopToolbar {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: var(--space-3);
     flex: 1;
     min-width: 0;
@@ -101,9 +101,42 @@
 }
 
 .searchHost {
-  width: 340px;
-  max-width: 100%;
-  min-width: var(--control-height-md);
+  position: relative;
+  flex: 1;
+  max-width: 340px;
+  min-width: 152px;
+  height: var(--control-height-md);
+}
+
+.searchHint {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--control-height-md) + var(--space-2));
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.searchHint[data-hidden="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .searchHint:hover {
+    color: var(--foreground);
+  }
 }
 
 .mobileScrollArea {
@@ -363,6 +396,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .searchHint,
   .classRow,
   .className,
   .circleFab {

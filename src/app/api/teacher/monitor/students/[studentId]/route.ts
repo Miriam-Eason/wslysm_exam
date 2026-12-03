@@ -2,7 +2,7 @@
 import type { NextRequest } from "next/server";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { getStudentMonitorTimeline } from "@/lib/teacher-monitor";
+import { getStudentMonitorTimeline, validateMonitorRangeQuery } from "@/lib/teacher-monitor";
 
 export async function GET(
   req: NextRequest,
@@ -22,10 +22,20 @@ export async function GET(
     return fail("VALIDATION", "请选择有效的授课班级");
   }
 
-  const timeline = await getStudentMonitorTimeline(g.userId, classId, studentId, {
-    subjectKey: sp.get("subject"),
+  const rangeInput = {
     range: sp.get("range"),
     date: sp.get("date"),
+    startDate: sp.get("startDate"),
+    endDate: sp.get("endDate"),
+  };
+  const rangeErr = validateMonitorRangeQuery(rangeInput, { allowAll: true });
+  if (rangeErr) {
+    return fail("VALIDATION", rangeErr);
+  }
+
+  const timeline = await getStudentMonitorTimeline(g.userId, classId, studentId, {
+    subjectKey: sp.get("subject"),
+    ...rangeInput,
   });
   if (!timeline) {
     return fail("NOT_FOUND", "学生不存在于该授课班级或无权访问");
