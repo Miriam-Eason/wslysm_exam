@@ -5,6 +5,18 @@
   min-width: 0;
 }
 
+.filterBar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.subjectSelect {
+  width: 100%;
+  min-width: 0;
+}
+
 .summaryGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

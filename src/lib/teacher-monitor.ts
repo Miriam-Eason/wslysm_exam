@@ -13,6 +13,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_GAP_MS = 15 * 60 * 1000;
 
 export type MonitorRangePreset = "today" | "yesterday" | "7d" | "30d" | "date";
+export type StudentTimelineRangePreset = MonitorRangePreset | "all";
 
 export type MonitorRangeInfo = {
   range: MonitorRangePreset;
@@ -20,6 +21,10 @@ export type MonitorRangeInfo = {
   startDate: string;
   endDate: string;
   label: string;
+};
+
+export type StudentTimelineRangeInfo = Omit<MonitorRangeInfo, "range"> & {
+  range: StudentTimelineRangePreset;
 };
 
 export type MonitorSubjectOption = {
@@ -162,7 +167,9 @@ export type StudentTimelineEntry = TimelineExamEntry | TimelineSelfPracticeEntry
 
 export type StudentMonitorTimeline = {
   student: { id: number; studentNo: string; name: string; className: string };
-  rangeInfo: MonitorRangeInfo;
+  rangeInfo: StudentTimelineRangeInfo;
+  subjects: MonitorSubjectOption[];
+  selectedSubjectKey: string;
   summary: {
     totalStudySec: number;
     examStudySec: number;
@@ -1025,8 +1032,34 @@ export async function getStudentMonitorTimeline(
   });
   if (!enrollment) return null;
 
-  const { startAt, endAt, ...rangeInfo } = resolveMonitorRange(options.range, options.date);
-  const { exams, banks } = filterScopeBySubject(
+  const isAllRange = options.range === "all";
+  let rangeInfo: StudentTimelineRangeInfo;
+  let startAt: Date | null = null;
+  let endAt: Date | null = null;
+
+  if (isAllRange) {
+    const todayStr = toShanghaiDateStr(new Date());
+    rangeInfo = {
+      range: "all",
+      date: todayStr,
+      startDate: "",
+      endDate: todayStr,
+      label: "全部时间",
+    };
+  } else {
+    const resolved = resolveMonitorRange(options.range, options.date);
+    startAt = resolved.startAt;
+    endAt = resolved.endAt;
+    rangeInfo = {
+      range: resolved.range,
+      date: resolved.date,
+      startDate: resolved.startDate,
+      endDate: resolved.endDate,
+      label: resolved.label,
+    };
+  }
+
+  const { selectedSubjectKey, exams, banks } = filterScopeBySubject(
     scope.scopedExams,
     scope.scopedBanks,
     scope.subjects,
@@ -1040,7 +1073,10 @@ export async function getStudentMonitorTimeline(
   const [attempts, practiceLogs] = await Promise.all([
     examIds.length > 0
       ? prisma.attempt.findMany({
-          where: buildAttemptWhere(examIds, [studentId], startAt, endAt),
+          where:
+            startAt && endAt
+              ? buildAttemptWhere(examIds, [studentId], startAt, endAt)
+              : { examId: { in: examIds }, studentId },
           orderBy: { startedAt: "asc" },
           select: {
             id: true,
@@ -1060,7 +1096,7 @@ export async function getStudentMonitorTimeline(
           where: {
             bankId: { in: bankIds },
             studentId,
-            createdAt: { gte: startAt, lte: endAt },
+            ...(startAt && endAt ? { createdAt: { gte: startAt, lte: endAt } } : {}),
           },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {
@@ -1169,6 +1205,8 @@ export async function getStudentMonitorTimeline(
       className: scope.classInfo.name,
     },
     rangeInfo,
+    subjects: scope.subjects,
+    selectedSubjectKey,
     summary: {
       totalStudySec: examStudySec + practiceStudySec,
       examStudySec,

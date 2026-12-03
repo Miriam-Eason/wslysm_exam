@@ -35,6 +35,8 @@ export default async function UiDemoClassDetailPage({
     }),
   ]);
 
+  const serverNowMs = new Date().getTime();
+
   return (
     <ClassDetailWorkspace
       userName={teacherMeta?.name ?? session.user.name ?? "教师"}
@@ -46,6 +48,7 @@ export default async function UiDemoClassDetailPage({
         isCreator: cls.isCreator,
       }}
       students={enrollments.map((e) => e.student)}
+      serverNowMs={serverNowMs}
     />
   );
 }

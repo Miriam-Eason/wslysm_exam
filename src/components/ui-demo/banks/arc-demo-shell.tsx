@@ -42,7 +42,7 @@ type NavItem = {
 };
 
 const NAV_ITEMS: NavItem[] = [
-  { id: "dashboard", href: "/teacher", label: "仪表盘", icon: LayoutDashboard },
+  { id: "dashboard", href: demoRoutes.dashboard(), label: "仪表盘", icon: LayoutDashboard },
   { id: "classes", href: demoRoutes.classes(), label: "班级管理", icon: Users },
   { id: "monitor", href: demoRoutes.monitor(), label: "学情监控", icon: Activity },
   { id: "banks", href: demoRoutes.banks(), label: "题库管理", icon: BookOpen },
@@ -207,7 +207,7 @@ export function ArcDemoShell({
       <div className={styles.shell}>
         <aside className={styles.desktopNav} aria-label="教师端导航">
           <div className={styles.brandBar}>
-            <Link href="/teacher" className={styles.brandLink}>
+            <Link href={demoRoutes.dashboard()} className={styles.brandLink}>
               <span className={styles.brandMark}>
                 <GraduationCap size={20} strokeWidth={1.75} aria-hidden={true} />
               </span>

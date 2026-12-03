@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import {
   Activity,
   ArrowUp,
+  ChevronRight,
   Download,
+  ListChecks,
   Search,
   Trash2,
   Upload,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -17,6 +20,7 @@ import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
 import { ButtonGroup } from "@/components/arc/button-group/button-group";
 import { ConfirmMorph } from "@/components/arc/confirm-morph/confirm-morph";
+import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
 import { Drawer, DrawerContent } from "@/components/arc/drawer/drawer";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import {
@@ -35,8 +39,14 @@ import {
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { ArcDemoShell, MobileUserMenuButton } from "@/components/ui-demo/banks/arc-demo-shell";
+import {
+  StudentMonitorPanel,
+  type StudentMonitorTarget,
+} from "@/components/ui-demo/monitor/student-monitor-panel";
 import { demoRoutes } from "@/components/ui-demo/routes";
 import { useMediaMatch } from "@/components/ui-demo/use-media-match";
+import { DEFAULT_STUDENT_PASSWORD } from "@/lib/constants";
+import { AddStudentContent } from "./add-student-content";
 import { ImportStudentsContent } from "./import-students-content";
 import type { ClassDetailMeta, ClassStudentItem } from "./types";
 import styles from "./class-detail-workspace.module.css";
@@ -54,12 +64,14 @@ export function ClassDetailWorkspace({
   isAdmin,
   classMeta,
   students,
+  serverNowMs,
 }: {
   userName: string;
   userUsername: string;
   isAdmin: boolean;
   classMeta: ClassDetailMeta;
   students: ClassStudentItem[];
+  serverNowMs: number;
 }) {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
@@ -73,10 +85,20 @@ export function ClassDetailWorkspace({
     setClassName(classMeta.name);
   }
 
+  const [studentList, setStudentList] = useState<ClassStudentItem[]>(students);
+  const [prevPropStudents, setPrevPropStudents] = useState<ClassStudentItem[]>(students);
+  if (students !== prevPropStudents) {
+    setPrevPropStudents(students);
+    setStudentList(students);
+  }
+
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
+  const [selectMode, setSelectMode] = useState(false);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [activeStudent, setActiveStudent] = useState<StudentMonitorTarget | null>(null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -88,7 +110,8 @@ export function ClassDetailWorkspace({
   const mobileScrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
 
-  const anyMobileOverlayOpen = mobileNavOpen || importOpen;
+  const anyMobileOverlayOpen =
+    mobileNavOpen || addOpen || importOpen || activeStudent !== null;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -127,9 +150,9 @@ export function ClassDetailWorkspace({
   }
 
   const validSelectedKeys = useMemo(() => {
-    const valid = new Set(students.map((s) => String(s.id)));
+    const valid = new Set(studentList.map((s) => String(s.id)));
     return selectedKeys.filter((k) => valid.has(k));
-  }, [students, selectedKeys]);
+  }, [studentList, selectedKeys]);
 
   const filteredStudents = useMemo<StudentRowRecord[]>(() => {
     const terms = query
@@ -139,13 +162,13 @@ export function ClassDetailWorkspace({
       .filter(Boolean);
     const list =
       terms.length === 0
-        ? students
-        : students.filter((s) => {
+        ? studentList
+        : studentList.filter((s) => {
             const hay = `${s.studentNo} ${s.name}`.toLowerCase();
             return terms.every((t) => hay.includes(t));
           });
     return list.map((s, idx) => ({ ...s, seq: idx + 1 }));
-  }, [students, query]);
+  }, [studentList, query]);
 
   const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -191,7 +214,44 @@ export function ClassDetailWorkspace({
           ? `其中 ${d.softDeleted} 名已有作答记录，已停用（软删除）以保留成绩数据`
           : undefined,
     });
+    const idSet = new Set(ids);
+    setStudentList((prev) => prev.filter((s) => !idSet.has(s.id)));
     setSelectedKeys([]);
+    setSelectMode(false);
+    router.refresh();
+  }
+
+  function openStudentMonitor(row: StudentRowRecord) {
+    setActiveStudent({
+      studentId: row.id,
+      studentNo: row.studentNo,
+      name: row.name,
+    });
+  }
+
+  function handleStudentAdded({
+    student,
+    created,
+    keepOpen,
+  }: {
+    student: ClassStudentItem;
+    created: boolean;
+    keepOpen: boolean;
+  }) {
+    setStudentList((prev) => {
+      if (prev.some((s) => s.id === student.id)) return prev;
+      return [...prev, student].sort((a, b) =>
+        a.studentNo.localeCompare(b.studentNo, "en", { numeric: true }),
+      );
+    });
+    toast({
+      type: "success",
+      title: `已添加学生「${student.name}」`,
+      description: created
+        ? `新账号初始密码为 ${DEFAULT_STUDENT_PASSWORD}`
+        : "已关联系统已有学号入班",
+    });
+    if (!keepOpen) setAddOpen(false);
     router.refresh();
   }
 
@@ -214,6 +274,19 @@ export function ClassDetailWorkspace({
       key: "name",
       label: "姓名",
       sortable: true,
+      render: (_val, row) =>
+        selectMode && classMeta.isCreator ? (
+          <span>{row.name}</span>
+        ) : (
+          <button
+            type="button"
+            className={styles.studentNameBtn}
+            onClick={() => openStudentMonitor(row)}
+          >
+            <span>{row.name}</span>
+            <ChevronRight size={16} strokeWidth={1.75} className={styles.rowChevron} aria-hidden="true" />
+          </button>
+        ),
     },
   ];
 
@@ -247,15 +320,13 @@ export function ClassDetailWorkspace({
       },
     },
     {
-      id: "template",
-      label: "下载导入模板",
-      icon: <Download size={20} strokeWidth={1.75} aria-hidden={true} />,
+      id: "add",
+      label: "添加学生",
+      icon: <UserPlus size={20} strokeWidth={1.75} aria-hidden={true} />,
       onSelect: () => {
         wakeRail();
-        const a = document.createElement("a");
-        a.href = "/api/students/template";
-        a.download = "";
-        a.click();
+        setMobileNavOpen(false);
+        setAddOpen(true);
       },
     },
     {
@@ -272,21 +343,32 @@ export function ClassDetailWorkspace({
 
   const mainContent = (
     <div className={styles.contentStack}>
-      {students.length === 0 ? (
+      {studentList.length === 0 ? (
         <EmptyState
           icon={<Users size={20} strokeWidth={1.75} aria-hidden={true} />}
           title="班级暂无学生"
-          description="下载导入模板填写学号与姓名，或直接导入已准备好的 Excel 名单。"
+          description="可直接手动添加单个学生，或下载模板后批量导入 Excel 名单。"
           action={
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload size={16} strokeWidth={1.75} aria-hidden={true} />
-              <span>导入学生</span>
-            </Button>
+            <div className={styles.emptyActions}>
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => setAddOpen(true)}
+              >
+                <UserPlus size={16} strokeWidth={1.75} aria-hidden={true} />
+                <span>添加学生</span>
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload size={16} strokeWidth={1.75} aria-hidden={true} />
+                <span>导入学生</span>
+              </Button>
+            </div>
           }
         />
       ) : (
@@ -305,25 +387,57 @@ export function ClassDetailWorkspace({
               />
             </div>
 
-            {classMeta.isCreator && validSelectedKeys.length > 0 && (
-              <div className={styles.selectionBar}>
-                <span className={styles.selectionCount}>
-                  已选 {validSelectedKeys.length} 名学生
-                </span>
-                <ConfirmMorph
-                  label="删除所选"
-                  icon={<Trash2 size={16} strokeWidth={1.75} aria-hidden={true} />}
-                  prompt={`删除 ${validSelectedKeys.length} 名学生？`}
-                  confirmLabel="确认删除"
-                  cancelLabel="取消"
-                  pendingLabel="删除中"
-                  doneLabel="已删除"
-                  errorLabel="删除失败"
-                  retryLabel="重试"
-                  tone="danger"
-                  confirmMode="press"
-                  onConfirm={handleDeleteSelected}
-                />
+            {classMeta.isCreator && (
+              <div className={styles.toolbarActions}>
+                {selectMode ? (
+                  <div className={styles.selectionBar}>
+                    <span className={styles.selectionCount}>
+                      {validSelectedKeys.length > 0
+                        ? `已选 ${validSelectedKeys.length} 名学生`
+                        : "点击行勾选要删除的学生"}
+                    </span>
+                    {validSelectedKeys.length > 0 && (
+                      <ConfirmMorph
+                        label="删除所选"
+                        icon={<Trash2 size={16} strokeWidth={1.75} aria-hidden={true} />}
+                        prompt={`删除 ${validSelectedKeys.length} 名学生？`}
+                        confirmLabel="确认删除"
+                        cancelLabel="取消"
+                        pendingLabel="删除中"
+                        doneLabel="已删除"
+                        errorLabel="删除失败"
+                        retryLabel="重试"
+                        tone="danger"
+                        confirmMode="press"
+                        onConfirm={handleDeleteSelected}
+                      />
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSelectMode(false);
+                        setSelectedKeys([]);
+                      }}
+                    >
+                      退出多选
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setSelectedKeys([]);
+                      setSelectMode(true);
+                    }}
+                  >
+                    <ListChecks size={16} strokeWidth={1.75} aria-hidden={true} />
+                    <span>批量选择</span>
+                  </Button>
+                )}
               </div>
             )}
           </div>
@@ -355,9 +469,10 @@ export function ClassDetailWorkspace({
                 rowKey={(row) => String(row.id)}
                 caption={`${className} 学生名单`}
                 defaultSort={{ key: "studentNo", direction: "asc" }}
-                selectable={classMeta.isCreator}
+                selectable={classMeta.isCreator && selectMode}
                 selectedKeys={validSelectedKeys}
                 onSelectionChange={setSelectedKeys}
+                onRowClick={!selectMode ? openStudentMonitor : undefined}
                 itemName={{ one: "名学生", other: "名学生" }}
               />
 
@@ -429,7 +544,7 @@ export function ClassDetailWorkspace({
               ) : (
                 <h1 className={styles.pageTitle}>{className}</h1>
               )}
-              <span className={styles.countMeta}>共 {students.length} 名学生</span>
+              <span className={styles.countMeta}>共 {studentList.length} 名学生</span>
             </div>
 
             <div className={styles.desktopActions}>
@@ -444,21 +559,32 @@ export function ClassDetailWorkspace({
                     href: demoRoutes.monitorByClass(classMeta.id),
                   },
                   {
-                    id: "template",
-                    label: "下载模板",
-                    icon: <Download size={16} strokeWidth={1.75} aria-hidden={true} />,
-                    href: "/api/students/template",
+                    id: "import",
+                    label: "导入学生",
+                    icon: <Upload size={16} strokeWidth={1.75} aria-hidden={true} />,
+                    onSelect: () => setImportOpen(true),
                   },
                 ]}
+                menu={{
+                  label: "更多工具",
+                  items: [
+                    {
+                      id: "template",
+                      label: "下载导入模板",
+                      icon: <Download size={16} strokeWidth={1.75} aria-hidden={true} />,
+                      href: "/api/students/template",
+                    },
+                  ],
+                }}
               />
               <Button
                 type="button"
                 variant="primary"
                 size="md"
-                onClick={() => setImportOpen(true)}
+                onClick={() => setAddOpen(true)}
               >
-                <Upload size={16} strokeWidth={1.75} aria-hidden={true} />
-                <span>导入学生</span>
+                <UserPlus size={16} strokeWidth={1.75} aria-hidden={true} />
+                <span>添加学生</span>
               </Button>
             </div>
           </div>
@@ -577,6 +703,49 @@ export function ClassDetailWorkspace({
           )}
         </AnimatePresence>
       </div>
+
+      {/* 添加学生：桌面端 Dialog / 移动端 BottomSheet */}
+      {isDesktop ? (
+        <Dialog open={addOpen} onOpenChange={setAddOpen}>
+          <DialogContent
+            title="添加学生"
+            description="填写学号与姓名后立即加入本班名单。"
+          >
+            <AddStudentContent
+              classId={classMeta.id}
+              onCancel={() => setAddOpen(false)}
+              onAdded={handleStudentAdded}
+            />
+          </DialogContent>
+        </Dialog>
+      ) : (
+        <BottomSheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          title="添加学生"
+          description="填写学号与姓名加入本班。"
+          detents={[0.62, 0.88]}
+          closeLabel="关闭"
+        >
+          <AddStudentContent
+            classId={classMeta.id}
+            onCancel={() => setAddOpen(false)}
+            onAdded={handleStudentAdded}
+          />
+        </BottomSheet>
+      )}
+
+      {/* 学生个人学情与答卷明细（复用学情监控组件） */}
+      <StudentMonitorPanel
+        student={activeStudent}
+        classId={classMeta.id}
+        subjectKey="all"
+        range="30d"
+        serverNowMs={serverNowMs}
+        isDesktop={isDesktop}
+        allowFilters
+        onClose={() => setActiveStudent(null)}
+      />
 
       {/* 导入学生：桌面端 Drawer / 移动端 BottomSheet */}
       {isDesktop ? (

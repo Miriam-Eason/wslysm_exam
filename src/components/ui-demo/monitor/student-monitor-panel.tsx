@@ -17,15 +17,16 @@ import { Button } from "@/components/arc/button/button";
 import { Drawer, DrawerContent, useDrawerItem } from "@/components/arc/drawer/drawer";
 import { EmptyState } from "@/components/arc/empty-state/empty-state";
 import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
+import { Select } from "@/components/arc/select/select";
 import { Skeleton } from "@/components/arc/skeleton/skeleton";
 import { Timeline, type TimelineEvent } from "@/components/arc/timeline/timeline";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { QUESTION_TYPE_LABELS, type QType } from "@/lib/question";
 import type { StudentAttemptDetail } from "@/lib/stats";
 import type {
-  MonitorRangePreset,
-  MonitorStudentRow,
+  MonitorSubjectOption,
   StudentMonitorTimeline,
+  StudentTimelineRangePreset,
 } from "@/lib/teacher-monitor";
 import {
   formatClock,
@@ -35,11 +36,25 @@ import {
 } from "./formatters";
 import styles from "./student-monitor-panel.module.css";
 
+export type StudentMonitorTarget = {
+  studentId: number;
+  studentNo: string;
+  name: string;
+  active?: boolean;
+};
+
 type AttemptTarget = {
   examId: number;
   examName: string;
   attemptId: number;
 };
+
+const PANEL_RANGE_OPTIONS: Array<{ value: StudentTimelineRangePreset; label: string }> = [
+  { value: "today", label: "今天" },
+  { value: "7d", label: "近 7 天" },
+  { value: "30d", label: "近 30 天" },
+  { value: "all", label: "全部" },
+];
 
 function formatStudentAnswer(type: string, val: unknown, isAnswer: boolean): string {
   if (val == null) return "未作答";
@@ -75,15 +90,24 @@ function StudentPanelBody({
   range,
   date,
   initialNowMs,
+  allowFilters,
 }: {
-  student: MonitorStudentRow;
+  student: StudentMonitorTarget;
   classId: number;
   subjectKey: string;
-  range: MonitorRangePreset;
+  range: StudentTimelineRangePreset;
   date: string;
   initialNowMs: number;
+  allowFilters: boolean;
 }) {
   const reduced = useReducedMotion() ?? false;
+  const [activeRange, setActiveRange] = useState<StudentTimelineRangePreset>(range);
+  const [activeSubjectKey, setActiveSubjectKey] = useState<string>(subjectKey);
+  const [availableSubjects, setAvailableSubjects] = useState<MonitorSubjectOption[]>([]);
+
+  const effectiveRange = allowFilters ? activeRange : range;
+  const effectiveSubjectKey = allowFilters ? activeSubjectKey : subjectKey;
+
   const [timelineLoading, setTimelineLoading] = useState(true);
   const [timelineData, setTimelineData] = useState<StudentMonitorTimeline | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
@@ -110,12 +134,13 @@ function StudentPanelBody({
     async function load() {
       setTimelineLoading(true);
       setTimelineError(null);
+      setTimelineData(null);
       try {
         const sp = new URLSearchParams({
           classId: String(classId),
-          subject: subjectKey,
-          range,
-          ...(range === "date" ? { date } : {}),
+          subject: effectiveSubjectKey,
+          range: effectiveRange,
+          ...(effectiveRange === "date" && date ? { date } : {}),
         });
         const res = await fetch(
           `/api/teacher/monitor/students/${student.studentId}?${sp.toString()}`,
@@ -125,7 +150,11 @@ function StudentPanelBody({
         if (!res.ok || !json.ok) {
           throw new Error(json?.error?.message ?? "加载学生学习记录失败");
         }
-        setTimelineData(json.data as StudentMonitorTimeline);
+        const data = json.data as StudentMonitorTimeline;
+        setTimelineData(data);
+        if (Array.isArray(data.subjects)) {
+          setAvailableSubjects(data.subjects);
+        }
       } catch (err) {
         if (controller.signal.aborted) return;
         setTimelineError(err instanceof Error ? err.message : "加载学生学习记录失败");
@@ -137,7 +166,7 @@ function StudentPanelBody({
     }
     void load();
     return () => controller.abort();
-  }, [student.studentId, classId, subjectKey, range, date, timelineTick]);
+  }, [student.studentId, classId, effectiveSubjectKey, effectiveRange, date, timelineTick]);
 
   useEffect(() => {
     if (!attemptTarget) return;
@@ -237,6 +266,21 @@ function StudentPanelBody({
         ),
       };
     });
+  }, [timelineData]);
+
+  const subjectOptions = useMemo(
+    () => [
+      { value: "all", label: "全部课程" },
+      ...availableSubjects.map((s) => ({ value: s.key, label: s.name })),
+    ],
+    [availableSubjects],
+  );
+
+  const selectedSubjectName = useMemo(() => {
+    if (!timelineData || timelineData.selectedSubjectKey === "all") return null;
+    return (
+      timelineData.subjects?.find((s) => s.key === timelineData.selectedSubjectKey)?.name ?? null
+    );
   }, [timelineData]);
 
   const wrongQuestions = useMemo(
@@ -444,6 +488,30 @@ function StudentPanelBody({
               : { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }
           }
         >
+          {allowFilters && (
+            <div className={styles.filterBar} aria-label="学情筛选">
+              <SegmentedControl
+                label="学习时间范围"
+                fullWidth
+                value={effectiveRange}
+                onValueChange={(next) =>
+                  setActiveRange(next as StudentTimelineRangePreset)
+                }
+                options={PANEL_RANGE_OPTIONS}
+              />
+              {availableSubjects.length >= 2 && (
+                <div className={`${styles.subjectSelect} arcSrLabelField`}>
+                  <Select
+                    label="授课课程"
+                    value={effectiveSubjectKey}
+                    options={subjectOptions}
+                    onValueChange={setActiveSubjectKey}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
           {timelineLoading && (
             <div className={styles.skeletonList} aria-label="正在加载学生时间线">
               <Skeleton lines={2} label="正在加载学习摘要" />
@@ -498,7 +566,9 @@ function StudentPanelBody({
               </div>
 
               <p className={styles.rangeLine}>
-                {timelineData.student.className} · {timelineData.rangeInfo.label}
+                {timelineData.student.className}
+                {selectedSubjectName ? ` · ${selectedSubjectName}` : ""} ·{" "}
+                {timelineData.rangeInfo.label}
               </p>
 
               {timelineEvents.length === 0 ? (
@@ -538,37 +608,48 @@ function StudentPanelBody({
 export function StudentMonitorPanel({
   student,
   classId,
-  subjectKey,
-  range,
-  date,
+  subjectKey = "all",
+  range = "30d",
+  date = "",
   serverNowMs,
   isDesktop,
+  allowFilters = false,
   onClose,
 }: {
-  student: MonitorStudentRow | null;
+  student: StudentMonitorTarget | null;
   classId: number;
-  subjectKey: string;
-  range: MonitorRangePreset;
-  date: string;
+  subjectKey?: string;
+  range?: StudentTimelineRangePreset;
+  date?: string;
   serverNowMs: number;
   isDesktop: boolean;
+  allowFilters?: boolean;
   onClose: () => void;
 }) {
   const renderedStudent = useDrawerItem(student);
   const title = renderedStudent
     ? `${renderedStudent.name} · ${renderedStudent.studentNo}`
     : "学生学习记录";
-  const description = renderedStudent?.active ? "学习轨迹与答卷明细" : "当前周期暂未参与学习";
+  const description = allowFilters
+    ? "当前教师所授课程的学习轨迹与答卷明细"
+    : renderedStudent?.active
+      ? "学习轨迹与答卷明细"
+      : "当前周期暂未参与学习";
 
   const body = renderedStudent ? (
     <StudentPanelBody
-      key={`${renderedStudent.studentId}-${classId}-${subjectKey}-${range}-${date}`}
+      key={
+        allowFilters
+          ? `${renderedStudent.studentId}-${classId}`
+          : `${renderedStudent.studentId}-${classId}-${subjectKey}-${range}-${date}`
+      }
       student={renderedStudent}
       classId={classId}
       subjectKey={subjectKey}
       range={range}
       date={date}
       initialNowMs={serverNowMs}
+      allowFilters={allowFilters}
     />
   ) : null;
 

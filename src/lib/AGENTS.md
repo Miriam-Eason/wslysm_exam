@@ -9,7 +9,7 @@
 | 数据库与鉴权 | [prisma.ts](prisma.ts) 为 App 单例；[auth-guard.ts](auth-guard.ts) 提供页面/API 双身份与实时查库鉴权；[class-access.ts](class-access.ts) 与 [teacher-access.ts](teacher-access.ts) 判断班级、题库、试卷及系部/科目权限；[department-transfer.ts](department-transfer.ts) 统一教师转系与资源随迁事务 |
 | 学生端聚合 | [student-practice.ts](student-practice.ts) 聚合学生可见考试（含已截止已交卷状态）与开放自主刷题题库（`Enrollment -> Class -> ClassTeacher -> own ∪ saved`） |
 | 输入与题目写入 | [validations](validations) 校验输入（含系部、科目、章节、试卷、题库/考试更新与批转系）；[question-data.ts](question-data.ts) 构造题目写入数据；[question-hash.ts](question-hash.ts) 计算去重哈希；[course-chapters.ts](course-chapters.ts) 维护课程章节归一化、自然排序（阿拉伯/中文数字）、自动建章及跨科目/合并同步 |
-| 判分、统计与监控 | [grading.ts](grading.ts) 的 `gradeQuestion`；[stats.ts](stats.ts) 提供考试统计（支持按班级筛选）与学生作答明细；[export-stats.ts](export-stats.ts) 生成 `.xlsx` 成绩单；[teacher-monitor.ts](teacher-monitor.ts) 聚合教师授课班级的练习/考试与自主刷题学情（东八区口径） |
+| 判分、统计与监控 | [grading.ts](grading.ts) 的 `gradeQuestion`；[stats.ts](stats.ts) 提供考试统计（支持按班级筛选）与学生作答明细；[export-stats.ts](export-stats.ts) 生成 `.xlsx` 成绩单；[teacher-monitor.ts](teacher-monitor.ts) 聚合教师授课班级的练习/考试与自主刷题学情（东八区口径）；[teacher-dashboard.ts](teacher-dashboard.ts) 聚合全授课班仪表盘指标、进行中任务进度与各班速览 |
 | 跨库与试卷组卷 | [exam-compose.ts](exam-compose.ts)（客户端安全纯函数：`WHOLE`/`QUICK`/`DETAILED`、跨库去重与轮转抽题、`pickReplacementQuestion`）；[compose-server.ts](compose-server.ts)（服务端专用：多题库加载鉴权与去重维度聚合） |
 | Excel 导入与模板 | [import](import) 解析、预检；[templates](templates) 生成模板；题目导入复用校验与题目写入能力 |
 | 展示与响应 | [question.ts](question.ts) 提供题型与标签；[api.ts](api.ts) 提供统一业务 JSON 响应与分页 |
