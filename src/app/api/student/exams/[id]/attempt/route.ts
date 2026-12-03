@@ -7,21 +7,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToDisplay,
+  orderExamQuestions,
+} from "@/lib/exam-shuffle";
 import { isExamClosed } from "@/lib/exam-lifecycle";
-
-// 基于 seed 的 Fisher-Yates 乱序（LCG）—— 相同 seed 得到相同结果（断点续答一致性）
-function seededShuffle<T>(arr: T[], seed: number): T[] {
-  const result = [...arr];
-  let s = (seed ^ 0xdeadbeef) >>> 0;
-  for (let i = result.length - 1; i > 0; i--) {
-    s = Math.imul(s ^ (s >>> 16), 0x45d9f3b);
-    s = Math.imul(s ^ (s >>> 16), 0x45d9f3b);
-    s = s ^ (s >>> 16);
-    const j = ((s >>> 0) % (i + 1) + (i + 1)) % (i + 1);
-    [result[i], result[j]] = [result[j], result[i]];
-  }
-  return result;
-}
 
 type RawExamQuestion = {
   id: number;
@@ -32,38 +23,36 @@ type RawExamQuestion = {
   score: number;
 };
 
-function buildQuestions(
-  raw: Array<{
-    id: number;
-    order: number;
-    type: string;
-    stem: string;
-    options: unknown;
-    score: number;
-    // answer 字段存在于原始查询但此处不使用
-  }>,
+function buildAttemptQuestionsAndDrafts(
+  raw: RawExamQuestion[],
+  answerItems: Array<{ examQuestionId: number; chosen: unknown }>,
   shuffleQuestions: boolean,
   shuffleOptions: boolean,
-  seed: number,
-): RawExamQuestion[] {
-  let qs = [...raw];
-  if (shuffleQuestions) {
-    qs = seededShuffle(qs, seed);
-  }
-  return qs.map((q, displayIndex) => {
-    let options = q.options as { key: string; text: string }[] | null;
-    if (options && shuffleOptions) {
-      options = seededShuffle(options, seed + q.id);
+  attemptId: number,
+): { questions: RawExamQuestion[]; drafts: Record<number, unknown> } {
+  const ordered = orderExamQuestions(raw, shuffleQuestions, attemptId);
+  const itemByQ = new Map(answerItems.map((it) => [it.examQuestionId, it.chosen]));
+  const drafts: Record<number, unknown> = {};
+
+  const questions = ordered.map((q) => {
+    const mapping = buildOptionShuffleMapping(q.options, q.id, attemptId, shuffleOptions);
+    if (itemByQ.has(q.id)) {
+      const storedChosen = itemByQ.get(q.id);
+      drafts[q.id] = shuffleOptions
+        ? mapChoiceKeysToDisplay(q.type, storedChosen, mapping.canonicalToDisplay)
+        : storedChosen;
     }
     return {
       id: q.id,
-      order: shuffleQuestions ? displayIndex + 1 : q.order,
+      order: q.displayOrder,
       type: q.type,
       stem: q.stem,
-      options,
+      options: mapping.displayOptions,
       score: q.score,
     };
   });
+
+  return { questions, drafts };
 }
 
 export async function POST(
@@ -137,12 +126,9 @@ export async function POST(
   });
 
   if (inProgress) {
-    const drafts: Record<number, unknown> = {};
-    for (const item of inProgress.answerItems) {
-      drafts[item.examQuestionId] = item.chosen;
-    }
-    const questions = buildQuestions(
+    const { questions, drafts } = buildAttemptQuestionsAndDrafts(
       exam.examQuestions,
+      inProgress.answerItems,
       exam.shuffleQuestions,
       exam.shuffleOptions,
       inProgress.id,
@@ -205,12 +191,9 @@ export async function POST(
         },
       });
       if (concurrent) {
-        const drafts: Record<number, unknown> = {};
-        for (const item of concurrent.answerItems) {
-          drafts[item.examQuestionId] = item.chosen;
-        }
-        const questions = buildQuestions(
+        const { questions, drafts } = buildAttemptQuestionsAndDrafts(
           exam.examQuestions,
+          concurrent.answerItems,
           exam.shuffleQuestions,
           exam.shuffleOptions,
           concurrent.id,
@@ -231,8 +214,9 @@ export async function POST(
     throw e;
   }
 
-  const questions = buildQuestions(
+  const { questions, drafts } = buildAttemptQuestionsAndDrafts(
     exam.examQuestions,
+    [],
     exam.shuffleQuestions,
     exam.shuffleOptions,
     attempt.id,
@@ -248,7 +232,7 @@ export async function POST(
       timeLimitSec: exam.timeLimitSec,
       elapsedSec: 0,
       questions,
-      drafts: {},
+      drafts,
     },
     { status: 201 },
   );

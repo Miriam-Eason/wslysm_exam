@@ -6,6 +6,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToCanonical,
+} from "@/lib/exam-shuffle";
 import { isExamClosed } from "@/lib/exam-lifecycle";
 
 const saveSchema = z.object({
@@ -40,8 +44,16 @@ export async function PATCH(
     where: { id: attemptId, studentId },
     select: {
       id: true,
+      examId: true,
       status: true,
-      exam: { select: { deletedAt: true, closedAt: true, deadline: true } },
+      exam: {
+        select: {
+          deletedAt: true,
+          closedAt: true,
+          deadline: true,
+          shuffleOptions: true,
+        },
+      },
     },
   });
   if (!attempt) return fail("NOT_FOUND", "作答不存在");
@@ -70,16 +82,40 @@ export async function PATCH(
     return ok({ saved: 0, elapsedSec });
   }
 
-  // 查出已有 AnswerItem（AnswerItem 没有 @@unique，需手动 update-or-create）
   const qIds = answers.map((a) => a.examQuestionId);
-  const existing = await prisma.answerItem.findMany({
-    where: { attemptId, examQuestionId: { in: qIds } },
-    select: { id: true, examQuestionId: true },
-  });
+  let normalizedAnswers = answers;
+
+  if (attempt.exam.shuffleOptions) {
+    const examQuestions = await prisma.examQuestion.findMany({
+      where: { examId: attempt.examId, id: { in: qIds } },
+      select: { id: true, type: true, options: true },
+    });
+    const eqMap = new Map(examQuestions.map((eq) => [eq.id, eq]));
+    normalizedAnswers = answers.flatMap((a) => {
+      const eq = eqMap.get(a.examQuestionId);
+      if (!eq) return [];
+      const mapping = buildOptionShuffleMapping(eq.options, eq.id, attemptId, true);
+      return [
+        {
+          examQuestionId: a.examQuestionId,
+          chosen: mapChoiceKeysToCanonical(eq.type, a.chosen, mapping.displayToCanonical),
+        },
+      ];
+    });
+  }
+
+  // 查出已有 AnswerItem（AnswerItem 没有 @@unique，需手动 update-or-create）
+  const targetQIds = normalizedAnswers.map((a) => a.examQuestionId);
+  const existing = targetQIds.length
+    ? await prisma.answerItem.findMany({
+        where: { attemptId, examQuestionId: { in: targetQIds } },
+        select: { id: true, examQuestionId: true },
+      })
+    : [];
   const existingMap = new Map(existing.map((e) => [e.examQuestionId, e.id]));
 
   await prisma.$transaction(async (tx) => {
-    for (const a of answers) {
+    for (const a of normalizedAnswers) {
       const existingId = existingMap.get(a.examQuestionId);
       if (existingId !== undefined) {
         await tx.answerItem.update({
@@ -104,5 +140,5 @@ export async function PATCH(
     });
   });
 
-  return ok({ saved: answers.length, elapsedSec });
+  return ok({ saved: normalizedAnswers.length, elapsedSec });
 }

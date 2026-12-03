@@ -4,6 +4,11 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToDisplay,
+  orderExamQuestions,
+} from "@/lib/exam-shuffle";
 
 export async function GET(
   _req: NextRequest,
@@ -30,6 +35,8 @@ export async function GET(
           type: true,
           allowRepeat: true,
           repeatLimit: true,
+          shuffleQuestions: true,
+          shuffleOptions: true,
         },
       },
       answerItems: {
@@ -65,6 +72,11 @@ export async function GET(
   );
 
   const maxScore = examQuestions.reduce((s, q) => s + q.score, 0);
+  const orderedQuestions = orderExamQuestions(
+    examQuestions,
+    attempt.exam.shuffleQuestions,
+    attempt.id,
+  );
 
   return ok({
     attemptId: attempt.id,
@@ -75,18 +87,29 @@ export async function GET(
     maxScore,
     elapsedSec: attempt.elapsedSec,
     submittedAt: attempt.submittedAt,
-    questions: examQuestions.map((q) => {
+    questions: orderedQuestions.map((q) => {
       const item = answerMap.get(q.id);
+      const mapping = buildOptionShuffleMapping(
+        q.options,
+        q.id,
+        attempt.id,
+        attempt.exam.shuffleOptions,
+      );
+      const rawChosen = item?.chosen ?? null;
       return {
         id: q.id,
-        order: q.order,
+        order: q.displayOrder,
         type: q.type,
         stem: q.stem,
-        options: q.options,
-        answer: q.answer, // 结果页允许下发正确答案
+        options: mapping.displayOptions,
+        answer: attempt.exam.shuffleOptions
+          ? mapChoiceKeysToDisplay(q.type, q.answer, mapping.canonicalToDisplay)
+          : q.answer, // 结果页允许下发正确答案（随机选项时同步映射为本次展示字母）
         analysis: q.analysis,
         score: q.score,
-        chosen: item?.chosen ?? null,
+        chosen: attempt.exam.shuffleOptions
+          ? mapChoiceKeysToDisplay(q.type, rawChosen, mapping.canonicalToDisplay)
+          : rawChosen,
         isCorrect: item?.isCorrect ?? false,
         scoreGot: item?.scoreGot ?? 0,
       };

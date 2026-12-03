@@ -7,6 +7,10 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToCanonical,
+} from "@/lib/exam-shuffle";
+import {
   gradeAndSubmitAttemptInTx,
   isExamClosedForSubmit,
 } from "@/lib/exam-lifecycle";
@@ -46,7 +50,14 @@ export async function POST(
       id: true,
       examId: true,
       status: true,
-      exam: { select: { deletedAt: true, closedAt: true, deadline: true } },
+      exam: {
+        select: {
+          deletedAt: true,
+          closedAt: true,
+          deadline: true,
+          shuffleOptions: true,
+        },
+      },
     },
   });
   if (!attempt) return fail("NOT_FOUND", "作答不存在");
@@ -73,15 +84,30 @@ export async function POST(
     select: {
       id: true,
       type: true,
+      options: true,
       answer: true,
       score: true,
     },
   });
 
-  // 3. 构建 answers map（含未作答的空）
-  const answersMap = new Map(
+  // 3. 构建 answers map（含未作答的空；随机选项时将展示 key 还原为原题规范 key）
+  const rawAnswersMap = new Map(
     answers.map((a) => [a.examQuestionId, a.chosen]),
   );
+  const answersMap = new Map<number, unknown>();
+  for (const q of examQuestions) {
+    if (!rawAnswersMap.has(q.id)) continue;
+    const rawChosen = rawAnswersMap.get(q.id);
+    if (attempt.exam.shuffleOptions && rawChosen != null) {
+      const mapping = buildOptionShuffleMapping(q.options, q.id, attemptId, true);
+      answersMap.set(
+        q.id,
+        mapChoiceKeysToCanonical(q.type, rawChosen, mapping.displayToCanonical),
+      );
+    } else {
+      answersMap.set(q.id, rawChosen);
+    }
+  }
 
   // 4. 原子抢占判分并提交
   const submittedAt = new Date();

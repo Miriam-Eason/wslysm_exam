@@ -153,6 +153,21 @@ export async function PATCH(
 
   const data = parsed.data;
 
+  const shuffleChanged =
+    (data.shuffleQuestions !== undefined &&
+      data.shuffleQuestions !== exam.shuffleQuestions) ||
+    (data.shuffleOptions !== undefined &&
+      data.shuffleOptions !== exam.shuffleOptions);
+  if (shuffleChanged) {
+    const attemptCount = await prisma.attempt.count({ where: { examId } });
+    if (attemptCount > 0) {
+      return fail(
+        "CONFLICT",
+        "已有学生作答记录，禁止修改随机题序或随机选项设置",
+      );
+    }
+  }
+
   let subjectUpdate: { subjectId?: number | null } = {};
   if (data.subjectId !== undefined || data.subjectName !== undefined) {
     try {

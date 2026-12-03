@@ -18,7 +18,7 @@
 - 班级权限使用 `loadClassForTeacher` 的 `teaches` / `isCreator`；题库与试卷使用 `getBankAccessRole` / `getPaperAccessRole` 区分归属者（`OWNER`，全部权限含删库/任免管理者/增删系部群组）、管理者（`MANAGER`，可编辑内容并增删个人使用者）、使用者（`VIEWER`，只读/收藏/组卷/复制）与系部群组（`DEPARTMENT`，整组只读/收藏/组卷/复制）；新建及复制题库/试卷默认私有（无共享记录），外系部管理者不可修改资源所属科目。
 - 课程章节接口（`/api/subjects/:id/chapters/*`）允许超管、同系部教师或关联题库 `MANAGER` 管理；题目写入、批量改单元、导入确认、题库换科目及科目合并均须保持 `CourseChapter` 与 `Question.chapterId`/`unit` 同步。
 - 业务 JSON 响应沿用 `ok` / `fail`；请求按对应 Zod schema 校验。Auth.js 回调、健康探针和 `.xlsx` 成绩单/模板下载保留各自协议，不机械包装成业务 JSON 或强加角色登录。
-- 作答题目来自 `ExamQuestion` 快照。开始/续答响应不含正确答案和解析；保存只写草稿，不接受客户端判分结果；提交在服务端判分。
+- 作答题目来自 `ExamQuestion` 快照。开始/续答响应不含正确答案和解析；开启 `shuffleOptions` 时 `/attempt` 与 `/result` 下发重排后的顺序 `A/B/C/D` 选项（`/result` 同步还原本次题序与映射后的展示字母），`/save` 与 `/submit` 在服务端按 `attemptId` 反向还原为原题规范 `key` 后再落库判分；保存只写草稿，不接受客户端判分结果；提交在服务端判分；考试一旦存在作答记录后禁止修改 `shuffleQuestions` / `shuffleOptions`。
 - 自主刷题 `GET /api/student/self-practice/{chapters,questions}` 统一按课程聚合全部开放题库（不跨库去重、忽略 `bankId`、不向学生暴露题库名称或列表），`questions` 响应严禁包含 `answer`、`analysis` 或 `bankName` 字段；单题答案与解析仅在学生提交 `POST /api/student/self-practice/answer` 由服务端判分后随该次响应返回，且只更新 `StudentQuestionProgress`，不混入 `WrongQuestion`。
 - 结果接口校验作答归属及 `SUBMITTED` 状态后才返回正确答案与解析；已过期且已交卷的考试仍保留成绩与结果查询权限，已截止未交卷不允许新开/续答。
 - 响应字段按业务阶段明确选择，不把含答案、密码哈希等内部字段的 Prisma 记录直接返回。
