@@ -44,7 +44,7 @@ function SidebarContent({
         <Link href={rootHref} onClick={onNavigate} className="block w-full">
           <Image
             src="/school-logo.png"
-            alt="无锡旅游商贸助考宝"
+            alt="无锡旅游商贸助学宝"
             width={1500}
             height={234}
             priority
@@ -170,7 +170,7 @@ export function ResponsiveSidebar(props: ResponsiveSidebarProps) {
         <Link href={props.rootHref} className="flex items-center">
           <Image
             src="/school-logo.png"
-            alt="无锡旅游商贸助考宝"
+            alt="无锡旅游商贸助学宝"
             width={1500}
             height={234}
             className="h-6 w-auto"

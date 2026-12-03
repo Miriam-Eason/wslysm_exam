@@ -4,7 +4,7 @@ import { getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
 import { NewPaperWorkspace } from "@/components/teacher/papers/new-paper-workspace";
 
 export const metadata = {
-  title: "新建标准试卷 · 无锡旅游商贸助考宝",
+  title: "新建标准试卷 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherNewPaperPage() {

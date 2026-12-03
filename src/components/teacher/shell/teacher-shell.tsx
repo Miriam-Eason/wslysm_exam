@@ -201,7 +201,7 @@ export function TeacherShell({
               <span className={styles.brandMark}>
                 <GraduationCap size={20} strokeWidth={1.75} aria-hidden={true} />
               </span>
-              <span className={styles.brandTitle}>助考宝 · 教师端</span>
+              <span className={styles.brandTitle}>助学宝 · 教师端</span>
             </Link>
           </div>
 

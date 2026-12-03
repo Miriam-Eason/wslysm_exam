@@ -5,7 +5,7 @@ import { PapersWorkspace } from "@/components/teacher/papers/papers-workspace";
 import type { PaperSummary } from "@/components/teacher/papers/types";
 
 export const metadata = {
-  title: "试卷管理 · 无锡旅游商贸助考宝",
+  title: "试卷管理 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherPapersPage() {

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ClassDetailWorkspace } from "@/components/teacher/classes/class-detail-workspace";
 
 export const metadata = {
-  title: "班级名单 · 无锡旅游商贸助考宝",
+  title: "班级名单 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherClassDetailPage({

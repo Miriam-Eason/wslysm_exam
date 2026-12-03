@@ -15,7 +15,7 @@ import { BankDetailWorkspace } from "@/components/teacher/bank-detail/bank-detai
 import type { BankDetailQuestion } from "@/components/teacher/bank-detail/types";
 
 export const metadata = {
-  title: "题库详情 · 无锡旅游商贸助考宝",
+  title: "题库详情 · 无锡旅游商贸助学宝",
 };
 
 const PAGE_SIZE = 20;

@@ -210,7 +210,7 @@ export async function buildExamStatsWorkbook(
   const safeExamName = safeText(examName);
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "无锡旅游商贸助考宝";
+  wb.creator = "无锡旅游商贸助学宝";
   wb.created = new Date();
 
   // ============================================================

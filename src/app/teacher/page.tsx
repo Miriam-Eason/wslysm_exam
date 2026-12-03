@@ -4,7 +4,7 @@ import { getTeacherDashboard, normalizeDashboardRange } from "@/lib/teacher-dash
 import { DashboardWorkspace } from "@/components/teacher/dashboard/dashboard-workspace";
 
 export const metadata = {
-  title: "仪表盘 · 无锡旅游商贸助考宝",
+  title: "仪表盘 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherDashboardPage({

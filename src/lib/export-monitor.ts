@@ -257,7 +257,7 @@ export async function buildMonitorAnalysisWorkbook(
     summary.overallAccuracyPct !== null ? `${summary.overallAccuracyPct}%` : "暂无";
 
   const wb = new ExcelJS.Workbook();
-  wb.creator = "无锡旅游商贸助考宝";
+  wb.creator = "无锡旅游商贸助学宝";
   wb.created = new Date();
 
   // ============================================================

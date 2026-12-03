@@ -6,7 +6,7 @@ import { PaperDetailWorkspace } from "@/components/teacher/papers/paper-detail-w
 import type { QType } from "@/lib/question";
 
 export const metadata = {
-  title: "试卷详情 · 无锡旅游商贸助考宝",
+  title: "试卷详情 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherPaperDetailPage({

@@ -9,7 +9,7 @@ import type {
 import type { ComposerBankOption } from "@/components/teacher/shared/types";
 
 export const metadata = {
-  title: "新建考试 · 无锡旅游商贸助考宝",
+  title: "新建考试 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherNewExamPage({

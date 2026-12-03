@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { subjectColorForName } from "@/lib/teacher-access";
 import { DepartmentsClient } from "@/components/admin/departments/departments-client";
 
-export const metadata = { title: "系部与科目管理 · 无锡旅游商贸助考宝" };
+export const metadata = { title: "系部与科目管理 · 无锡旅游商贸助学宝" };
 
 export default async function AdminDepartmentsPage() {
   await requireRole("admin");

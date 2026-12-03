@@ -9,7 +9,7 @@ import {
 import { MonitorWorkspace } from "@/components/teacher/monitor/monitor-workspace";
 
 export const metadata = {
-  title: "学情监控 · 无锡旅游商贸助考宝",
+  title: "学情监控 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherMonitorPage({

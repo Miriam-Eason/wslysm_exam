@@ -5,7 +5,7 @@ import { ExamsWorkspace } from "@/components/teacher/exams/exams-workspace";
 import type { ExamSummary } from "@/components/teacher/exams/types";
 
 export const metadata = {
-  title: "考试管理 · 无锡旅游商贸助考宝",
+  title: "考试管理 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherExamsPage() {

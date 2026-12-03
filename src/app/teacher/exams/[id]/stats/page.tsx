@@ -6,7 +6,7 @@ import { canReadPaper } from "@/lib/teacher-access";
 import { ExamStatsWorkspace } from "@/components/teacher/exams/exam-stats-workspace";
 
 export const metadata = {
-  title: "成绩统计 · 无锡旅游商贸助考宝",
+  title: "成绩统计 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherExamStatsPage({

@@ -231,7 +231,7 @@ export function createScoreSheetCanvas(params: RenderScoreSheetParams): HTMLCanv
   ctx.textAlign = "left";
   ctx.fillText(`导出时间：${exportTimeLabel}`, innerX, footerY);
   ctx.textAlign = "right";
-  ctx.fillText("无锡旅游商贸助考宝", innerX + tableWidth, footerY);
+  ctx.fillText("无锡旅游商贸助学宝", innerX + tableWidth, footerY);
 
   return canvas;
 }

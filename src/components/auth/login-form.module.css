@@ -1,0 +1,12 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.submitButton {
+  width: 100%;
+  min-height: var(--control-height-lg);
+  margin-top: var(--space-1);
+}

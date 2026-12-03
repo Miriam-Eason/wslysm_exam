@@ -2,7 +2,7 @@ import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { BrowseClient, type BrowseTab } from "@/components/admin/browse/browse-client";
 
-export const metadata = { title: "数据浏览 · 无锡旅游商贸助考宝" };
+export const metadata = { title: "数据浏览 · 无锡旅游商贸助学宝" };
 
 const VALID_TABS: BrowseTab[] = ["classes", "banks", "papers", "exams"];
 

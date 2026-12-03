@@ -5,7 +5,7 @@ import { BanksWorkspace } from "@/components/teacher/banks/banks-workspace";
 import type { BankSummary } from "@/components/teacher/banks/types";
 
 export const metadata = {
-  title: "题库管理 · 无锡旅游商贸助考宝",
+  title: "题库管理 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherBanksPage() {

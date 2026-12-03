@@ -4,7 +4,7 @@ import { ClassesWorkspace } from "@/components/teacher/classes/classes-workspace
 import type { MyClassSummary, SchoolClassSummary } from "@/components/teacher/classes/types";
 
 export const metadata = {
-  title: "班级管理 · 无锡旅游商贸助考宝",
+  title: "班级管理 · 无锡旅游商贸助学宝",
 };
 
 export default async function TeacherClassesPage() {
