@@ -22,6 +22,9 @@ export type StudentExamSummaryItem = {
   subjectColor: string;
   questionCount: number;
   deadline: string | null;
+  closedAt: string | null;
+  isManuallyClosed: boolean;
+  hasInProgressDraft: boolean;
   isExpired: boolean;
   timeLimitSec: number | null;
   allowRepeat: boolean;
@@ -85,6 +88,7 @@ export function mapExamForStudent(
     subjectId: number | null;
     subjectRef: { id: number; name: string; color: string | null } | null;
     deadline: Date | null;
+    closedAt: Date | null;
     timeLimitSec: number | null;
     allowRepeat: boolean;
     repeatLimit: number | null;
@@ -101,7 +105,9 @@ export function mapExamForStudent(
   },
   now: Date = new Date(),
 ): StudentExamSummaryItem {
-  const isExpired = Boolean(e.deadline && e.deadline < now);
+  const isManuallyClosed = Boolean(e.closedAt);
+  const isDeadlineExpired = Boolean(e.deadline && e.deadline <= now);
+  const isExpired = isManuallyClosed || isDeadlineExpired;
   const inProgress = e.attempts.find((a) => a.status === "IN_PROGRESS");
   const submitted = e.attempts.filter((a) => a.status === "SUBMITTED");
   const submittedCount = submitted.length;
@@ -137,6 +143,9 @@ export function mapExamForStudent(
     subjectColor: e.subjectRef?.color ?? UNCATEGORIZED_SUBJECT_COLOR,
     questionCount: e._count.examQuestions,
     deadline: e.deadline ? e.deadline.toISOString() : null,
+    closedAt: e.closedAt ? e.closedAt.toISOString() : null,
+    isManuallyClosed,
+    hasInProgressDraft: Boolean(inProgress),
     isExpired,
     timeLimitSec: e.timeLimitSec,
     allowRepeat: e.allowRepeat,

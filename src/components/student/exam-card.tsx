@@ -20,6 +20,9 @@ export interface StudentExamItem {
   subjectColor: string;
   questionCount: number;
   deadline: string | null;
+  closedAt?: string | null;
+  isManuallyClosed?: boolean;
+  hasInProgressDraft?: boolean;
   isExpired: boolean;
   timeLimitSec: number | null;
   allowRepeat: boolean;
@@ -101,11 +104,17 @@ export function StudentExamCard({
       color: "#18794e",
       bg: "rgba(52,199,89,0.12)",
     },
-    EXPIRED_MISSED: {
-      label: "已截止 · 未交",
-      color: "#c62828",
-      bg: "rgba(255,59,48,0.10)",
-    },
+    EXPIRED_MISSED: exam.hasInProgressDraft
+      ? {
+          label: "已结束 · 进度已保留",
+          color: "#9a6700",
+          bg: "rgba(245,158,11,0.12)",
+        }
+      : {
+          label: exam.isManuallyClosed ? "已结束 · 未交" : "已截止 · 未交",
+          color: "#c62828",
+          bg: "rgba(255,59,48,0.10)",
+        },
   };
 
   const badge = statusConfig[exam.status];
@@ -139,7 +148,9 @@ export function StudentExamCard({
             : "开始考试"
           : exam.status === "SUBMITTED"
             ? "查看成绩"
-            : "已截止";
+            : exam.hasInProgressDraft || exam.isManuallyClosed
+              ? "已结束"
+              : "已截止";
 
   return (
     <div
@@ -195,7 +206,7 @@ export function StudentExamCard({
                     background: "rgba(107,114,128,0.1)",
                   }}
                 >
-                  已截止
+                  {exam.isManuallyClosed ? "已结束" : "已截止"}
                 </span>
               )}
             </div>
@@ -226,8 +237,12 @@ export function StudentExamCard({
               {exam.submittedCount > 1 && <span>已做 {exam.submittedCount} 次</span>}
             </>
           ) : exam.status === "EXPIRED_MISSED" ? (
-            exam.deadline && (
-              <span>已于 {formatCompletedAt(exam.deadline)} 截止</span>
+            exam.hasInProgressDraft ? (
+              <span>已暂停开放，等待重新开放</span>
+            ) : exam.isManuallyClosed ? (
+              exam.closedAt && <span>已于 {formatCompletedAt(exam.closedAt)} 结束</span>
+            ) : (
+              exam.deadline && <span>已于 {formatCompletedAt(exam.deadline)} 截止</span>
             )
           ) : (
             <>
@@ -263,7 +278,7 @@ export function StudentExamCard({
 
           {exam.status === "EXPIRED_MISSED" ? (
             <span className="rounded-xl bg-surface-container px-4 py-2 text-[13px] font-medium text-secondary">
-              已截止
+              {exam.hasInProgressDraft || exam.isManuallyClosed ? "已结束" : "已截止"}
             </span>
           ) : (
             <button

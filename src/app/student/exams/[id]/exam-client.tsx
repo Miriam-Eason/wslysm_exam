@@ -27,11 +27,16 @@ interface AttemptData {
   examId: number;
   examName: string;
   examType: "EXAM" | "PRACTICE";
+  deadline: string | null;
   timeLimitSec: number | null;
   elapsedSec: number;
   questions: ExamQuestion[];
   drafts: Record<string, unknown>;
 }
+
+type TerminalState =
+  | { kind: "COLLECTED"; attemptId: number; message: string }
+  | { kind: "CLOSED"; message: string };
 
 type Answers = Record<number, unknown>; // examQuestionId → chosen
 
@@ -76,6 +81,7 @@ export function ExamClient({ examId }: { examId: number }) {
   const [showGrid, setShowGrid] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [terminalState, setTerminalState] = useState<TerminalState | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const elapsedRef = useRef(0);
@@ -85,7 +91,23 @@ export function ExamClient({ examId }: { examId: number }) {
   const periodicRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitted = useRef(false);
+  const terminalRef = useRef(false);
   const doSubmitRef = useRef<() => Promise<void>>(async () => {});
+
+  const stopTimers = useCallback(() => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+    if (periodicRef.current) {
+      clearInterval(periodicRef.current);
+      periodicRef.current = null;
+    }
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  }, []);
 
   // ── Load exam ──────────────────────────────────────────────────────────────
 
@@ -134,6 +156,9 @@ export function ExamClient({ examId }: { examId: number }) {
   }, [examId, reloadKey]);
 
   function retryLoad() {
+    terminalRef.current = false;
+    autoSubmitted.current = false;
+    setTerminalState(null);
     setLoading(true);
     setError(null);
     setReloadKey((key) => key + 1);
@@ -142,11 +167,10 @@ export function ExamClient({ examId }: { examId: number }) {
   // ── Submit logic ───────────────────────────────────────────────────────────
 
   const doSubmit = useCallback(async () => {
-    if (!data || !attemptIdRef.current) return;
+    if (!data || !attemptIdRef.current || terminalRef.current) return;
     setSubmitting(true);
     setShowSubmit(false);
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (periodicRef.current) clearInterval(periodicRef.current);
+    stopTimers();
 
     const payload = data.questions.map((q) => ({
       examQuestionId: q.id,
@@ -165,6 +189,20 @@ export function ExamClient({ examId }: { examId: number }) {
       if (json.ok) {
         router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
       } else {
+        const reason = json.error?.details?.reason as string | undefined;
+        if (reason === "ATTEMPT_ALREADY_SUBMITTED") {
+          router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
+          return;
+        }
+        if (reason === "EXAM_CLOSED" || reason === "EXAM_DELETED") {
+          terminalRef.current = true;
+          setTerminalState({
+            kind: "CLOSED",
+            message: json.error?.message ?? "当前考试已结束，暂不可交卷。",
+          });
+          setSubmitting(false);
+          return;
+        }
         setError(json.error?.message ?? "提交失败，请重试");
         setSubmitting(false);
       }
@@ -172,56 +210,84 @@ export function ExamClient({ examId }: { examId: number }) {
       setError("网络错误，请重试");
       setSubmitting(false);
     }
-  }, [data, examId, router]);
+  }, [data, examId, router, stopTimers]);
 
   useEffect(() => { doSubmitRef.current = doSubmit; }, [doSubmit]);
 
   // ── Timer ──────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || terminalState) return;
+    const deadlineMs = data.deadline ? new Date(data.deadline).getTime() : null;
+    const isOverTimeOrDeadline = () =>
+      (data.timeLimitSec !== null && elapsedRef.current >= data.timeLimitSec) ||
+      (deadlineMs !== null && Date.now() >= deadlineMs);
+
     // Check if already expired on load
-    if (data.timeLimitSec !== null && elapsedRef.current >= data.timeLimitSec) {
+    if (isOverTimeOrDeadline()) {
       if (!autoSubmitted.current) {
         autoSubmitted.current = true;
-        doSubmitRef.current();
+        void doSubmitRef.current();
       }
       return;
     }
     timerRef.current = setInterval(() => {
       elapsedRef.current += 1;
       setElapsed(elapsedRef.current);
-      if (
-        data.timeLimitSec !== null &&
-        elapsedRef.current >= data.timeLimitSec &&
-        !autoSubmitted.current
-      ) {
+      if (isOverTimeOrDeadline() && !autoSubmitted.current) {
         autoSubmitted.current = true;
-        doSubmitRef.current();
+        void doSubmitRef.current();
       }
     }, 1000);
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [data]);
+  }, [data, terminalState]);
 
   // ── Periodic save ──────────────────────────────────────────────────────────
 
   const saveDraft = useCallback(async () => {
-    if (!attemptIdRef.current) return;
+    if (!attemptIdRef.current || terminalRef.current || autoSubmitted.current) return;
     const payload = Object.entries(answersRef.current)
       .filter(([, v]) => v != null)
       .map(([qId, chosen]) => ({ examQuestionId: Number(qId), chosen }));
-    await fetch(`/api/student/attempts/${attemptIdRef.current}/save`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
-    }).catch(() => {});
-  }, []);
+    try {
+      const res = await fetch(`/api/student/attempts/${attemptIdRef.current}/save`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!json || json.ok) return;
+      const reason = json.error?.details?.reason as string | undefined;
+      if (reason === "ATTEMPT_ALREADY_SUBMITTED") {
+        stopTimers();
+        terminalRef.current = true;
+        setShowSubmit(false);
+        setTerminalState({
+          kind: "COLLECTED",
+          attemptId: attemptIdRef.current,
+          message: "老师已收卷，系统已按已保存作答自动提交。",
+        });
+      } else if (reason === "EXAM_CLOSED" || reason === "EXAM_DELETED") {
+        stopTimers();
+        terminalRef.current = true;
+        setShowSubmit(false);
+        setTerminalState({
+          kind: "CLOSED",
+          message:
+            json.error?.message ??
+            "当前考试已结束，作答进度已保留，等待老师重新开放后可继续。",
+        });
+      }
+    } catch {
+      // 网络抖动时保留本地作答等待下次自动保存
+    }
+  }, [stopTimers]);
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || terminalState) return;
     periodicRef.current = setInterval(saveDraft, 15000);
     return () => { if (periodicRef.current) clearInterval(periodicRef.current); };
-  }, [data, saveDraft]);
+  }, [data, saveDraft, terminalState]);
 
   // ── Answer handling ────────────────────────────────────────────────────────
 
@@ -246,6 +312,22 @@ export function ExamClient({ examId }: { examId: number }) {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   if (loading) return <LoadingScreen />;
+  if (terminalState) {
+    return (
+      <TerminalScreen
+        state={terminalState}
+        onViewResult={
+          terminalState.kind === "COLLECTED"
+            ? () =>
+                router.push(
+                  `/student/exams/${examId}/result?attemptId=${terminalState.attemptId}`,
+                )
+            : undefined
+        }
+        onBack={() => router.push("/student")}
+      />
+    );
+  }
   if (error) return <ErrorScreen message={error} onBack={() => router.push("/student")} onRetry={retryLoad} />;
   if (!data) return null;
 
@@ -556,6 +638,53 @@ function ErrorScreen({
         >
           重试
         </button>
+      </div>
+    </div>
+  );
+}
+
+function TerminalScreen({
+  state,
+  onViewResult,
+  onBack,
+}: {
+  state: TerminalState;
+  onViewResult?: () => void;
+  onBack: () => void;
+}) {
+  const isCollected = state.kind === "COLLECTED";
+  return (
+    <div className="mx-auto flex min-h-[100dvh] max-w-[430px] flex-col items-center justify-center gap-5 px-8 text-center">
+      <div
+        className="flex h-16 w-16 items-center justify-center rounded-3xl text-3xl"
+        style={{
+          background: isCollected ? "rgba(0,122,255,0.12)" : "rgba(245,158,11,0.14)",
+        }}
+      >
+        {isCollected ? "✓" : "⏸"}
+      </div>
+      <div>
+        <p className="text-[17px] font-semibold text-on-surface">
+          {isCollected ? "已自动收卷提交" : "已结束开放"}
+        </p>
+        <p className="mt-1.5 text-[14px] leading-relaxed text-secondary">{state.message}</p>
+      </div>
+      <div className="flex gap-3">
+        <button
+          onClick={onBack}
+          className="rounded-full border border-outline-variant px-5 py-2.5 text-[14px] font-medium text-secondary transition-colors hover:bg-surface-container"
+        >
+          返回首页
+        </button>
+        {isCollected && onViewResult && (
+          <button
+            onClick={onViewResult}
+            className="rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-white transition-all hover:bg-primary/90 active:scale-95"
+            style={{ boxShadow: "0 2px 12px rgba(0,122,255,0.28)" }}
+          >
+            查看成绩与解析
+          </button>
+        )}
       </div>
     </div>
   );

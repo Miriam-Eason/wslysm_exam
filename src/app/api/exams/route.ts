@@ -61,6 +61,21 @@ export async function GET(req: NextRequest) {
       ),
   ]);
 
+  const examIds = exams.map((e) => e.id);
+  const inProgressRows =
+    examIds.length > 0
+      ? await prisma.attempt.groupBy({
+          by: ["examId"],
+          where: {
+            examId: { in: examIds },
+            status: "IN_PROGRESS",
+            student: { deletedAt: null },
+          },
+          _count: { _all: true },
+        })
+      : [];
+  const inProgressMap = new Map(inProgressRows.map((r) => [r.examId, r._count._all]));
+
   const items = exams.map((e) => {
     const subjectName = e.subjectRef?.name ?? null;
     return {
@@ -75,11 +90,13 @@ export async function GET(req: NextRequest) {
       allowRepeat: e.allowRepeat,
       repeatLimit: e.repeatLimit,
       deadline: e.deadline,
+      closedAt: e.closedAt,
       timeLimitSec: e.timeLimitSec,
       shuffleQuestions: e.shuffleQuestions,
       shuffleOptions: e.shuffleOptions,
       questionCount: e._count.examQuestions,
       attemptCount: e._count.attempts,
+      inProgressCount: inProgressMap.get(e.id) ?? 0,
       classes: e.classes.map((ec) => ({ id: ec.class.id, name: ec.class.name })),
       createdAt: e.createdAt,
       deletedAt: e.deletedAt,

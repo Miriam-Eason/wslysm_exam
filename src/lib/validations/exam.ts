@@ -81,6 +81,16 @@ export const copyExamSchema = z.object({
   repeatLimit: z.number().int().min(1).nullable().optional(),
 });
 
+export const closeExamSchema = z.object({
+  collectInProgress: z.boolean().default(true),
+});
+
+export const reopenExamSchema = z.object({
+  deadline: z.string().nullable().optional(),
+});
+
 export type CreateExamInput = z.infer<typeof createExamSchema>;
 export type UpdateExamInput = z.infer<typeof updateExamSchema>;
 export type CopyExamInput = z.infer<typeof copyExamSchema>;
+export type CloseExamInput = z.infer<typeof closeExamSchema>;
+export type ReopenExamInput = z.infer<typeof reopenExamSchema>;

@@ -38,6 +38,21 @@ export default async function TeacherExamsPage() {
       : Promise.resolve([]),
   ]);
 
+  const examIds = examRows.map((e) => e.id);
+  const inProgressRows =
+    examIds.length > 0
+      ? await prisma.attempt.groupBy({
+          by: ["examId"],
+          where: {
+            examId: { in: examIds },
+            status: "IN_PROGRESS",
+            student: { deletedAt: null },
+          },
+          _count: { _all: true },
+        })
+      : [];
+  const inProgressMap = new Map(inProgressRows.map((r) => [r.examId, r._count._all]));
+
   const exams: ExamSummary[] = examRows.map((e) => {
     const subjectName = e.subjectRef?.name ?? null;
     return {
@@ -52,9 +67,11 @@ export default async function TeacherExamsPage() {
       allowRepeat: e.allowRepeat,
       repeatLimit: e.repeatLimit,
       deadline: e.deadline?.toISOString() ?? null,
+      closedAt: e.closedAt?.toISOString() ?? null,
       timeLimitSec: e.timeLimitSec,
       questionCount: e._count.examQuestions,
       attemptCount: e._count.attempts,
+      inProgressCount: inProgressMap.get(e.id) ?? 0,
       classes: e.classes.map((ec) => ({ id: ec.class.id, name: ec.class.name })),
       createdAt: e.createdAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,

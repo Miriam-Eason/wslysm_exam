@@ -1,5 +1,7 @@
 import type { QType } from "@/lib/question";
 
+export type ExamLifecycleStatus = "active" | "closed" | "archived";
+
 export type ExamSummary = {
   id: number;
   name: string;
@@ -12,13 +14,33 @@ export type ExamSummary = {
   allowRepeat: boolean;
   repeatLimit: number | null;
   deadline: string | null;
+  closedAt: string | null;
   timeLimitSec: number | null;
   questionCount: number;
   attemptCount: number;
+  inProgressCount: number;
   classes: { id: number; name: string }[];
   createdAt: string;
   deletedAt: string | null;
 };
+
+export function isExamDeadlineExpired(deadline: string | null, nowMs: number): boolean {
+  return Boolean(deadline && new Date(deadline).getTime() <= nowMs);
+}
+
+export function computeExamStatus(
+  e: {
+    deletedAt?: string | null;
+    isArchived?: boolean;
+    closedAt: string | null;
+    deadline: string | null;
+  },
+  nowMs: number,
+): ExamLifecycleStatus {
+  if (e.isArchived || e.deletedAt) return "archived";
+  if (e.closedAt || isExamDeadlineExpired(e.deadline, nowMs)) return "closed";
+  return "active";
+}
 
 export type ExamClassOption = {
   id: number;

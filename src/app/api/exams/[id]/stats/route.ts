@@ -17,7 +17,14 @@ export async function GET(
 
   const exam = await prisma.exam.findFirst({
     where: { id: examId, createdBy: g.userId },
-    select: { id: true },
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      deadline: true,
+      closedAt: true,
+      deletedAt: true,
+    },
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
@@ -29,5 +36,16 @@ export async function GET(
     classId && Number.isInteger(classId) ? classId : null,
     { wrongOnly },
   );
-  return ok(stats);
+  return ok({
+    ...stats,
+    examMeta: {
+      id: exam.id,
+      name: exam.name,
+      type: exam.type as "EXAM" | "PRACTICE",
+      deadline: exam.deadline?.toISOString() ?? null,
+      closedAt: exam.closedAt?.toISOString() ?? null,
+      isArchived: Boolean(exam.deletedAt),
+      serverNowIso: new Date().toISOString(),
+    },
+  });
 }

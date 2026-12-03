@@ -7,6 +7,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import { isExamClosed } from "@/lib/exam-lifecycle";
 
 // 基于 seed 的 Fisher-Yates 乱序（LCG）—— 相同 seed 得到相同结果（断点续答一致性）
 function seededShuffle<T>(arr: T[], seed: number): T[] {
@@ -95,6 +96,7 @@ export async function POST(
       allowRepeat: true,
       repeatLimit: true,
       deadline: true,
+      closedAt: true,
       timeLimitSec: true,
       shuffleQuestions: true,
       shuffleOptions: true,
@@ -114,10 +116,13 @@ export async function POST(
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
-  // 2. 截止时间校验
-  if (exam.deadline && exam.deadline < new Date()) {
-    return fail("FORBIDDEN", "该考试已截止");
+  // 2. 截止与结束状态校验
+  if (isExamClosed(exam, new Date())) {
+    return fail("FORBIDDEN", exam.closedAt ? "该考试已结束" : "该考试已截止", {
+      reason: "EXAM_CLOSED",
+    });
   }
+  const deadlineIso = exam.deadline ? exam.deadline.toISOString() : null;
 
   // 3. 查找进行中的作答（断点续答）
   const inProgress = await prisma.attempt.findFirst({
@@ -147,6 +152,7 @@ export async function POST(
       examId: exam.id,
       examName: exam.name,
       examType: exam.type,
+      deadline: deadlineIso,
       timeLimitSec: exam.timeLimitSec,
       elapsedSec: inProgress.elapsedSec,
       questions,
@@ -214,6 +220,7 @@ export async function POST(
           examId: exam.id,
           examName: exam.name,
           examType: exam.type,
+          deadline: deadlineIso,
           timeLimitSec: exam.timeLimitSec,
           elapsedSec: concurrent.elapsedSec,
           questions,
@@ -237,6 +244,7 @@ export async function POST(
       examId: exam.id,
       examName: exam.name,
       examType: exam.type,
+      deadline: deadlineIso,
       timeLimitSec: exam.timeLimitSec,
       elapsedSec: 0,
       questions,

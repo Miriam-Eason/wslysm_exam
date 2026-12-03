@@ -378,8 +378,8 @@
   background: var(--success);
 }
 
-.statusDot[data-status="expired"] {
-  background: var(--danger);
+.statusDot[data-status="closed"] {
+  background: var(--warning);
 }
 
 .statusDot[data-status="archived"] {
@@ -413,8 +413,8 @@
   color: var(--success);
 }
 
-.statusText[data-status="expired"] {
-  color: var(--danger);
+.statusText[data-status="closed"] {
+  color: var(--warning);
 }
 
 .statusText[data-status="archived"] {
@@ -448,6 +448,12 @@
 
 .metaExpired {
   color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaInProgress {
+  color: var(--accent-strong);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 

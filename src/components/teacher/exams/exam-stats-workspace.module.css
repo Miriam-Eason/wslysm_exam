@@ -79,6 +79,54 @@
   color: var(--text-muted);
 }
 
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  flex: none;
+}
+
+.statusDot[data-status="active"] {
+  background: var(--success);
+}
+
+.statusDot[data-status="closed"] {
+  background: var(--warning);
+}
+
+.statusDot[data-status="archived"] {
+  background: var(--text-muted);
+}
+
+.statusBadge[data-status="active"] {
+  color: var(--success);
+}
+
+.statusBadge[data-status="closed"] {
+  color: var(--warning);
+}
+
+.statusBadge[data-status="archived"] {
+  color: var(--text-muted);
+}
+
+.metaExpired {
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.metaDate {
+  font-variant-numeric: tabular-nums;
+}
+
 .mobileHeaderRight {
   display: flex;
   align-items: center;
@@ -229,6 +277,11 @@
 
 .mutedCell {
   color: var(--text-muted);
+}
+
+.inProgressCell {
+  color: var(--accent-strong);
+  font-weight: 500;
 }
 
 .paginationRow {

@@ -4,11 +4,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
+  CalendarClock,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   Download,
   FileText,
+  Play,
+  RefreshCw,
   SlidersHorizontal,
+  Square,
   Users,
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -42,20 +47,41 @@ import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { QUESTION_TYPE_LABELS, type QType } from "@/lib/question";
 import type { ExamStats, QuestionStat, StudentRow } from "@/lib/stats";
+import {
+  CloseExamDialog,
+  EditDeadlineDialog,
+  ReopenExamDialog,
+  formatCloseExamToast,
+  type CloseExamTarget,
+  type EditDeadlineTarget,
+  type ReopenExamTarget,
+} from "./exam-lifecycle-dialogs";
 import { ExportPreviewDialog } from "./export-preview-dialog";
 import { ScoreDistributionBoard } from "./score-distribution-board";
 import { StudentAttemptPanel } from "./student-attempt-panel";
-import { formatExamDateTime } from "./types";
+import {
+  computeExamStatus,
+  formatExamDateTime,
+  isExamDeadlineExpired,
+  type ExamLifecycleStatus,
+} from "./types";
 import styles from "./exam-stats-workspace.module.css";
 
 const PAGE_SIZE = 20;
 const RAIL_IDLE_MS = 5000;
+
+const STATUS_LABEL: Record<ExamLifecycleStatus, string> = {
+  active: "进行中",
+  closed: "已结束",
+  archived: "已下架归档",
+};
 
 type ExamMeta = {
   id: number;
   name: string;
   type: "EXAM" | "PRACTICE";
   deadline: string | null;
+  closedAt: string | null;
   isArchived: boolean;
   paperId: number | null;
 };
@@ -239,6 +265,7 @@ export function ExamStatsWorkspace({
   isAdmin,
   exam,
   initialStats,
+  serverNowIso,
 }: {
   userName: string;
   userUsername: string;
@@ -246,6 +273,7 @@ export function ExamStatsWorkspace({
   isAdmin: boolean;
   exam: ExamMeta;
   initialStats: ExamStats;
+  serverNowIso: string;
 }) {
   const router = useRouter();
   const reduced = useReducedMotion() ?? false;
@@ -253,12 +281,18 @@ export function ExamStatsWorkspace({
   const isDesktop = useMediaMatch("(min-width: 861px)", true);
   const paperHref = exam.paperId !== null ? teacherRoutes.paperDetail(exam.paperId) : null;
 
+  const [examMeta, setExamMeta] = useState<ExamMeta>(exam);
+  const [nowIso, setNowIso] = useState(serverNowIso);
   const [stats, setStats] = useState<ExamStats>(initialStats);
   const [selectedClassId, setSelectedClassId] = useState<string>(
     initialStats.selectedClassId ? String(initialStats.selectedClassId) : "",
   );
   const [loadingClass, setLoadingClass] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [closeTarget, setCloseTarget] = useState<CloseExamTarget | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<ReopenExamTarget | null>(null);
+  const [editDeadlineTarget, setEditDeadlineTarget] = useState<EditDeadlineTarget | null>(null);
 
   const [studentFilter, setStudentFilter] = useState<
     "all" | "submitted" | "unsubmitted" | "failed"
@@ -282,8 +316,27 @@ export function ExamStatsWorkspace({
   const mobileScrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
 
+  const nowMs = useMemo(() => new Date(nowIso).getTime(), [nowIso]);
+  const examStatus = computeExamStatus(examMeta, nowMs);
+  const deadlineExpired = isExamDeadlineExpired(examMeta.deadline, nowMs);
+
+  useEffect(() => {
+    const syncId = window.setTimeout(() => setNowIso(new Date().toISOString()), 0);
+    const timer = window.setInterval(() => setNowIso(new Date().toISOString()), 60_000);
+    return () => {
+      window.clearTimeout(syncId);
+      window.clearInterval(timer);
+    };
+  }, []);
+
   const anyMobileOverlayOpen =
-    mobileNavOpen || mobileClassSheetOpen || exportDialogOpen || drillStudent !== null;
+    mobileNavOpen ||
+    mobileClassSheetOpen ||
+    exportDialogOpen ||
+    closeTarget !== null ||
+    reopenTarget !== null ||
+    editDeadlineTarget !== null ||
+    drillStudent !== null;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -321,23 +374,95 @@ export function ExamStatsWorkspace({
     wakeRail();
   }
 
-  async function switchClass(nextClassId: string) {
-    setSelectedClassId(nextClassId);
+  async function refreshStats(nextClassId: string = selectedClassId) {
     setLoadingClass(true);
     try {
       const qs = new URLSearchParams({ wrongOnly: "1" });
       if (nextClassId) qs.set("classId", nextClassId);
-      const res = await fetch(`/api/exams/${exam.id}/stats?${qs.toString()}`);
+      const res = await fetch(`/api/exams/${examMeta.id}/stats?${qs.toString()}`, {
+        cache: "no-store",
+      });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        throw new Error(json?.error?.message ?? "切换班级统计失败");
+        throw new Error(json?.error?.message ?? "加载统计失败");
       }
-      setStats(json.data as ExamStats);
-      setStudentPage(1);
+      const data = json.data as ExamStats & {
+        examMeta?: {
+          id: number;
+          name: string;
+          type: "EXAM" | "PRACTICE";
+          deadline: string | null;
+          closedAt: string | null;
+          isArchived: boolean;
+          serverNowIso?: string;
+        };
+      };
+      setStats(data);
+      if (data.examMeta) {
+        setExamMeta((prev) => ({
+          ...prev,
+          name: data.examMeta!.name,
+          type: data.examMeta!.type,
+          deadline: data.examMeta!.deadline,
+          closedAt: data.examMeta!.closedAt,
+          isArchived: data.examMeta!.isArchived,
+        }));
+        if (data.examMeta.serverNowIso) {
+          setNowIso(data.examMeta.serverNowIso);
+        }
+      }
+      return true;
     } catch (err) {
       toast({ type: "error", title: err instanceof Error ? err.message : "加载统计失败" });
+      return false;
     } finally {
       setLoadingClass(false);
+    }
+  }
+
+  async function switchClass(nextClassId: string) {
+    setSelectedClassId(nextClassId);
+    const ok = await refreshStats(nextClassId);
+    if (ok) setStudentPage(1);
+  }
+
+  function openCloseDialog(alreadyClosed = false) {
+    setCloseTarget({
+      id: examMeta.id,
+      name: examMeta.name,
+      type: examMeta.type,
+      classCount: stats.classes.length,
+      inProgressCount: stats.totalInProgressCount,
+      alreadyClosed,
+    });
+  }
+
+  async function handleReopenClick() {
+    if (isExamDeadlineExpired(examMeta.deadline, nowMs)) {
+      setReopenTarget({
+        id: examMeta.id,
+        name: examMeta.name,
+        deadline: examMeta.deadline,
+      });
+      return;
+    }
+    setReopening(true);
+    try {
+      const res = await fetch(`/api/exams/${examMeta.id}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json?.error?.message ?? "重新开放失败");
+      }
+      toast({ type: "success", title: `已继续开放「${examMeta.name}」` });
+      await refreshStats();
+    } catch (err) {
+      toast({ type: "error", title: err instanceof Error ? err.message : "重新开放失败" });
+    } finally {
+      setReopening(false);
     }
   }
 
@@ -434,7 +559,11 @@ export function ExamStatsWorkspace({
       width: isDesktop ? undefined : "25%",
       render: (_val, row) => {
         if (!row.submitted) {
-          return <span className={styles.mutedCell}>未交卷</span>;
+          return row.inProgress ? (
+            <span className={styles.inProgressCell}>作答中</span>
+          ) : (
+            <span className={styles.mutedCell}>未开始</span>
+          );
         }
         const score = row.score ?? 0;
         const ratio = stats.maxScore > 0 ? score / stats.maxScore : 0;
@@ -480,8 +609,10 @@ export function ExamStatsWorkspace({
                 >
                   查看答卷
                 </Button>
+              ) : row.inProgress ? (
+                <span className={styles.inProgressCell}>作答中</span>
               ) : (
-                <span className={styles.mutedCell}>未交卷</span>
+                <span className={styles.mutedCell}>未开始</span>
               ),
           },
         ] satisfies DataColumn<StudentTableRow>[])
@@ -542,6 +673,46 @@ export function ExamStatsWorkspace({
         ]
       : []),
     {
+      id: "refresh",
+      label: "刷新统计",
+      icon: <RefreshCw size={20} strokeWidth={1.75} aria-hidden={true} />,
+      onSelect: () => {
+        wakeRail();
+        setMobileNavOpen(false);
+        setMobileClassSheetOpen(false);
+        void refreshStats();
+      },
+    },
+    ...(examStatus === "active"
+      ? [
+          {
+            id: "close",
+            label: "结束收卷",
+            icon: <Square size={18} strokeWidth={1.75} aria-hidden={true} />,
+            onSelect: () => {
+              wakeRail();
+              setMobileNavOpen(false);
+              setMobileClassSheetOpen(false);
+              openCloseDialog(false);
+            },
+          } satisfies FloatingButtonGroupItem,
+        ]
+      : examStatus === "closed"
+        ? [
+            {
+              id: "reopen",
+              label: "继续开放",
+              icon: <Play size={18} strokeWidth={1.75} aria-hidden={true} />,
+              onSelect: () => {
+                wakeRail();
+                setMobileNavOpen(false);
+                setMobileClassSheetOpen(false);
+                void handleReopenClick();
+              },
+            } satisfies FloatingButtonGroupItem,
+          ]
+        : []),
+    {
       id: "export",
       label: "导出成绩单",
       icon: <Download size={20} strokeWidth={1.75} aria-hidden={true} />,
@@ -580,7 +751,7 @@ export function ExamStatsWorkspace({
           label="提交人数"
           value={stats.submittedCount}
           suffix=" 人"
-          context={`共 ${stats.totalStudents} 人`}
+          context={`共 ${stats.totalStudents} 人${stats.inProgressCount > 0 ? ` · 作答中 ${stats.inProgressCount} 人` : ""}`}
         />
         <MetricCard
           label="及格率"
@@ -602,7 +773,11 @@ export function ExamStatsWorkspace({
         <EmptyState
           icon={<Users size={20} strokeWidth={1.75} aria-hidden={true} />}
           title="当前班级范围暂无提交作答"
-          description="统计图表与学生成绩将在首份作答提交后生成。"
+          description={
+            stats.inProgressCount > 0
+              ? `当前有 ${stats.inProgressCount} 名学生正在作答，统计图表与学生成绩将在首份作答提交后生成。`
+              : "统计图表与学生成绩将在首份作答提交后生成。"
+          }
           action={
             paperHref ? (
               <Button
@@ -692,7 +867,7 @@ export function ExamStatsWorkspace({
                       rows={pageStudents}
                       columns={studentColumns}
                       rowKey={(row) => String(row.studentId)}
-                      caption={`${exam.name} 学生成绩`}
+                      caption={`${examMeta.name} 学生成绩`}
                       align="left"
                       mobileLayout="table"
                       defaultSort={{ key: "rankSort", direction: "asc" }}
@@ -794,19 +969,28 @@ export function ExamStatsWorkspace({
 
           <div className={styles.headerMain}>
             <div className={styles.titleBlock}>
-              <h1 className={styles.pageTitle}>{exam.name}</h1>
+              <h1 className={styles.pageTitle}>{examMeta.name}</h1>
               <div className={styles.metaLine}>
-                <span>{exam.type === "EXAM" ? "考试" : "练习"}</span>
+                <span className={styles.statusBadge} data-status={examStatus}>
+                  <span className={styles.statusDot} data-status={examStatus} aria-hidden="true" />
+                  <span>{STATUS_LABEL[examStatus]}</span>
+                </span>
+                <span className={styles.metaDot} aria-hidden="true">
+                  ·
+                </span>
+                <span>{examMeta.type === "EXAM" ? "考试" : "练习"}</span>
                 <span className={styles.metaDot} aria-hidden="true">
                   ·
                 </span>
                 <span>{activeScopeName}</span>
-                {exam.isArchived && (
+                {examMeta.deadline && (
                   <>
                     <span className={styles.metaDot} aria-hidden="true">
                       ·
                     </span>
-                    <span>已下架归档</span>
+                    <span className={deadlineExpired ? styles.metaExpired : styles.metaDate}>
+                      截止 {formatExamDateTime(examMeta.deadline)}
+                    </span>
                   </>
                 )}
               </div>
@@ -825,20 +1009,93 @@ export function ExamStatsWorkspace({
                 </div>
               )}
 
-              {paperHref && (
-                <ButtonGroup
-                  size="sm"
-                  label="统计操作"
-                  items={[
-                    {
-                      id: "detail",
-                      label: "试卷详情",
-                      icon: <FileText size={16} strokeWidth={1.75} aria-hidden={true} />,
-                      href: paperHref,
-                    },
-                  ]}
-                />
-              )}
+              <ButtonGroup
+                size="sm"
+                label="考试控制与工具"
+                items={[
+                  {
+                    id: "refresh",
+                    label: "刷新",
+                    icon: <RefreshCw size={15} strokeWidth={1.75} aria-hidden={true} />,
+                    disabled: loadingClass,
+                    onSelect: () => void refreshStats(),
+                  },
+                  ...(examStatus === "active"
+                    ? [
+                        {
+                          id: "close",
+                          label: "结束收卷",
+                          icon: <Square size={15} strokeWidth={1.75} aria-hidden={true} />,
+                          onSelect: () => openCloseDialog(false),
+                        },
+                      ]
+                    : examStatus === "closed"
+                      ? [
+                          {
+                            id: "reopen",
+                            label: "继续开放",
+                            icon: <Play size={15} strokeWidth={1.75} aria-hidden={true} />,
+                            disabled: reopening,
+                            onSelect: () => void handleReopenClick(),
+                          },
+                          ...(stats.totalInProgressCount > 0
+                            ? [
+                                {
+                                  id: "collect",
+                                  label: `收缴草稿 (${stats.totalInProgressCount})`,
+                                  icon: (
+                                    <CheckCheck size={15} strokeWidth={1.75} aria-hidden={true} />
+                                  ),
+                                  onSelect: () => openCloseDialog(true),
+                                },
+                              ]
+                            : []),
+                        ]
+                      : []),
+                ]}
+                menu={
+                  !examMeta.isArchived || paperHref
+                    ? {
+                        label: "更多操作",
+                        items: [
+                          ...(!examMeta.isArchived
+                            ? [
+                                {
+                                  id: "deadline",
+                                  label: "修改截止时间",
+                                  icon: (
+                                    <CalendarClock
+                                      size={16}
+                                      strokeWidth={1.75}
+                                      aria-hidden={true}
+                                    />
+                                  ),
+                                  onSelect: () =>
+                                    setEditDeadlineTarget({
+                                      id: examMeta.id,
+                                      name: examMeta.name,
+                                      deadline: examMeta.deadline,
+                                    }),
+                                },
+                              ]
+                            : []),
+                          ...(paperHref
+                            ? [
+                                {
+                                  id: "detail",
+                                  label: "查看试卷详情",
+                                  icon: (
+                                    <FileText size={16} strokeWidth={1.75} aria-hidden={true} />
+                                  ),
+                                  href: paperHref,
+                                },
+                              ]
+                            : []),
+                        ],
+                      }
+                    : undefined
+                }
+              />
 
               <Button
                 type="button"
@@ -993,12 +1250,51 @@ export function ExamStatsWorkspace({
       <ExportPreviewDialog
         open={exportDialogOpen}
         onOpenChange={setExportDialogOpen}
-        exam={exam}
+        exam={examMeta}
         stats={stats}
         selectedClassId={selectedClassId}
         scopeLabel={exportScopeLabel}
         rows={exportRows}
         sortState={studentSort}
+      />
+
+      {/* 结束收卷 / 收缴草稿 / 继续开放 / 修改截止时间弹窗 */}
+      <CloseExamDialog
+        target={closeTarget}
+        onOpenChange={(open) => {
+          if (!open) setCloseTarget(null);
+        }}
+        onDone={(result) => {
+          toast({ type: "success", title: formatCloseExamToast(result) });
+          void refreshStats();
+        }}
+      />
+
+      <ReopenExamDialog
+        target={reopenTarget}
+        onOpenChange={(open) => {
+          if (!open) setReopenTarget(null);
+        }}
+        onDone={(result) => {
+          toast({ type: "success", title: `已继续开放「${result.examName}」` });
+          void refreshStats();
+        }}
+      />
+
+      <EditDeadlineDialog
+        target={editDeadlineTarget}
+        onOpenChange={(open) => {
+          if (!open) setEditDeadlineTarget(null);
+        }}
+        onDone={(result) => {
+          toast({
+            type: "success",
+            title: result.deadline
+              ? `已更新「${result.examName}」截止时间`
+              : `已将「${result.examName}」设为不限截止`,
+          });
+          void refreshStats();
+        }}
       />
 
       {/* 学生答卷下钻面板 */}

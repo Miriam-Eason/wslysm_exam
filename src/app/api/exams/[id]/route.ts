@@ -38,7 +38,7 @@ async function getLockedClassIdsForExam(examId: number, examClassIds: number[]):
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const g = await requireApiRole("teacher");
@@ -47,6 +47,31 @@ export async function GET(
   const { id } = await params;
   const examId = Number(id);
   if (!Number.isFinite(examId)) return fail("VALIDATION", "无效的考试 ID");
+
+  if (req.nextUrl.searchParams.get("metaOnly") === "1") {
+    const meta = await prisma.exam.findFirst({
+      where: { id: examId, createdBy: g.userId },
+      select: {
+        id: true,
+        deadline: true,
+        closedAt: true,
+        deletedAt: true,
+        _count: { select: { classes: true } },
+      },
+    });
+    if (!meta) return fail("NOT_FOUND", "考试不存在或无权访问");
+    const inProgressCount = await prisma.attempt.count({
+      where: { examId: meta.id, status: "IN_PROGRESS", student: { deletedAt: null } },
+    });
+    return ok({
+      id: meta.id,
+      deadline: meta.deadline,
+      closedAt: meta.closedAt,
+      deletedAt: meta.deletedAt,
+      classCount: meta._count.classes,
+      inProgressCount,
+    });
+  }
 
   // 允许查看已下架（软删除）考试，用于历史记录查看与恢复上架
   const exam = await prisma.exam.findFirst({
@@ -62,7 +87,12 @@ export async function GET(
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
   const classIds = exam.classes.map((ec) => ec.class.id);
-  const lockedClassIds = await getLockedClassIdsForExam(exam.id, classIds);
+  const [lockedClassIds, inProgressCount] = await Promise.all([
+    getLockedClassIdsForExam(exam.id, classIds),
+    prisma.attempt.count({
+      where: { examId: exam.id, status: "IN_PROGRESS", student: { deletedAt: null } },
+    }),
+  ]);
 
   return ok({
     id: exam.id,
@@ -75,10 +105,12 @@ export async function GET(
     allowRepeat: exam.allowRepeat,
     repeatLimit: exam.repeatLimit,
     deadline: exam.deadline,
+    closedAt: exam.closedAt,
     timeLimitSec: exam.timeLimitSec,
     shuffleQuestions: exam.shuffleQuestions,
     shuffleOptions: exam.shuffleOptions,
     attemptCount: exam._count.attempts,
+    inProgressCount,
     deletedAt: exam.deletedAt,
     classes: exam.classes.map((ec) => ({ id: ec.class.id, name: ec.class.name })),
     lockedClassIds,

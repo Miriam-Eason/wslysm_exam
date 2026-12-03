@@ -33,6 +33,7 @@ export default async function TeacherExamStatsPage({
         name: true,
         type: true,
         deadline: true,
+        closedAt: true,
         deletedAt: true,
         paperId: true,
       },
@@ -62,10 +63,12 @@ export default async function TeacherExamStatsPage({
         name: exam.name,
         type: exam.type as "EXAM" | "PRACTICE",
         deadline: exam.deadline?.toISOString() ?? null,
+        closedAt: exam.closedAt?.toISOString() ?? null,
         isArchived: Boolean(exam.deletedAt),
         paperId,
       }}
       initialStats={stats}
+      serverNowIso={new Date().toISOString()}
     />
   );
 }

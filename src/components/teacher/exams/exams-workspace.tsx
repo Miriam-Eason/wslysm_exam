@@ -6,12 +6,16 @@ import { useRouter } from "next/navigation";
 import {
   ArrowUp,
   BarChart3,
+  CalendarClock,
+  CheckCheck,
   Copy,
   FileText,
+  Play,
   Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Square,
   Trash2,
   X,
 } from "lucide-react";
@@ -46,29 +50,35 @@ import type { SubjectOption } from "@/components/teacher/banks/types";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import {
+  CloseExamDialog,
+  EditDeadlineDialog,
+  ReopenExamDialog,
+  formatCloseExamToast,
+  type CloseExamTarget,
+  type EditDeadlineTarget,
+  type ReopenExamTarget,
+} from "./exam-lifecycle-dialogs";
+import {
+  computeExamStatus,
   formatExamDateTime,
+  isExamDeadlineExpired,
   toDatetimeLocalValue,
   type ExamClassOption,
+  type ExamLifecycleStatus,
   type ExamSummary,
 } from "./types";
 import styles from "./exams-workspace.module.css";
 
-type StatusFilter = "all_active" | "active" | "expired" | "archived";
+type StatusFilter = "all_active" | "active" | "closed" | "archived";
 type TypeFilter = "ALL" | "EXAM" | "PRACTICE";
 type SortBy = "created" | "deadline" | "attempts";
 
 const PAGE_SIZE = 10;
 const RAIL_IDLE_MS = 5000;
 
-function statusOf(e: ExamSummary, nowMs: number): "active" | "expired" | "archived" {
-  if (e.deletedAt) return "archived";
-  if (e.deadline && new Date(e.deadline).getTime() < nowMs) return "expired";
-  return "active";
-}
-
-const STATUS_LABEL: Record<"active" | "expired" | "archived", string> = {
+const STATUS_LABEL: Record<ExamLifecycleStatus, string> = {
   active: "进行中",
-  expired: "已截止",
+  closed: "已结束",
   archived: "已下架",
 };
 
@@ -107,6 +117,10 @@ export function ExamsWorkspace({
   const [page, setPage] = useState(1);
 
   const [deleteTarget, setDeleteTarget] = useState<ExamSummary | null>(null);
+  const [closeTarget, setCloseTarget] = useState<CloseExamTarget | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<ReopenExamTarget | null>(null);
+  const [editDeadlineTarget, setEditDeadlineTarget] = useState<EditDeadlineTarget | null>(null);
+  const [reopeningId, setReopeningId] = useState<number | null>(null);
   const [copyTarget, setCopyTarget] = useState<ExamSummary | null>(null);
   const [copyName, setCopyName] = useState("");
   const [copyClassIds, setCopyClassIds] = useState<number[]>([]);
@@ -144,6 +158,9 @@ export function ExamsWorkspace({
     mobileFilterOpen ||
     mobileSearchOpen ||
     deleteTarget !== null ||
+    closeTarget !== null ||
+    reopenTarget !== null ||
+    editDeadlineTarget !== null ||
     copyTarget !== null;
 
   function wakeRail() {
@@ -253,7 +270,7 @@ export function ExamsWorkspace({
       const hay = `${e.name} ${e.subject ?? ""} ${e.classes.map((c) => c.name).join(" ")}`.toLowerCase();
       if (!terms.every((t) => hay.includes(t))) return false;
     }
-    const st = statusOf(e, nowMs);
+    const st = computeExamStatus(e, nowMs);
     if (!opts.ignoreStatus) {
       if (statusFilter === "all_active" && st === "archived") return false;
       if (statusFilter !== "all_active" && st !== statusFilter) return false;
@@ -418,6 +435,31 @@ export function ExamsWorkspace({
     }
   }
 
+  async function handleReopenClick(target: ExamSummary) {
+    if (isExamDeadlineExpired(target.deadline, nowMs)) {
+      setReopenTarget({ id: target.id, name: target.name, deadline: target.deadline });
+      return;
+    }
+    setReopeningId(target.id);
+    try {
+      const res = await fetch(`/api/exams/${target.id}/reopen`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json?.error?.message ?? "重新开放失败");
+      }
+      toast({ type: "success", title: `已继续开放「${target.name}」` });
+      await reloadExams();
+    } catch (err) {
+      toast({ type: "error", title: err instanceof Error ? err.message : "重新开放失败" });
+    } finally {
+      setReopeningId(null);
+    }
+  }
+
   const selectedSubject = useMemo(() => {
     const parsed = Number(subjectFilter);
     if (!Number.isInteger(parsed) || parsed <= 0) return null;
@@ -454,7 +496,7 @@ export function ExamsWorkspace({
             options={[
               { value: "all_active", label: "有效" },
               { value: "active", label: "进行中" },
-              { value: "expired", label: "已截止" },
+              { value: "closed", label: "已结束" },
               { value: "archived", label: "已下架" },
             ]}
           />
@@ -713,7 +755,8 @@ export function ExamsWorkspace({
         ) : (
           <div className={styles.listCard}>
             {pageItems.map((e) => {
-              const st = statusOf(e, nowMs);
+              const st = computeExamStatus(e, nowMs);
+              const deadlineExpired = isExamDeadlineExpired(e.deadline, nowMs);
               return (
                 <div
                   key={e.id}
@@ -760,6 +803,16 @@ export function ExamsWorkspace({
                       <span>
                         <span className={styles.metaNum}>{e.attemptCount}</span> 次作答
                       </span>
+                      {e.inProgressCount > 0 && (
+                        <>
+                          <span className={styles.metaDot} aria-hidden="true">
+                            ·
+                          </span>
+                          <span className={styles.metaInProgress}>
+                            {e.inProgressCount} 人作答中
+                          </span>
+                        </>
+                      )}
                       <span className={styles.metaDot} aria-hidden="true">
                         ·
                       </span>
@@ -769,7 +822,7 @@ export function ExamsWorkspace({
                           <span className={styles.metaDot} aria-hidden="true">
                             ·
                           </span>
-                          <span className={st === "expired" ? styles.metaExpired : styles.metaDate}>
+                          <span className={deadlineExpired ? styles.metaExpired : styles.metaDate}>
                             截止 {formatExamDateTime(e.deadline)}
                           </span>
                         </>
@@ -789,29 +842,103 @@ export function ExamsWorkspace({
                     <ButtonGroup
                       size="sm"
                       label={`${e.name}操作`}
-                      items={[
-                        {
-                          id: "copy",
-                          label: "复制",
-                          icon: <Copy size={16} strokeWidth={1.75} aria-hidden={true} />,
-                          onSelect: () => openCopyDialog(e),
-                        },
-                      ]}
-                      menu={{
-                        label: "更多操作",
-                        items: [
-                          ...(st === "archived"
+                      items={
+                        st === "archived"
+                          ? [
+                              {
+                                id: "restore",
+                                label: "恢复上架",
+                                icon: <RotateCcw size={16} strokeWidth={1.75} aria-hidden={true} />,
+                                onSelect: () => void restoreExam(e),
+                              },
+                            ]
+                          : st === "active"
                             ? [
                                 {
-                                  id: "restore",
-                                  label: "恢复上架",
-                                  icon: (
-                                    <RotateCcw size={16} strokeWidth={1.75} aria-hidden={true} />
-                                  ),
-                                  onSelect: () => void restoreExam(e),
+                                  id: "close",
+                                  label: "结束收卷",
+                                  icon: <Square size={15} strokeWidth={1.75} aria-hidden={true} />,
+                                  onSelect: () =>
+                                    setCloseTarget({
+                                      id: e.id,
+                                      name: e.name,
+                                      type: e.type,
+                                      classCount: e.classes.length,
+                                      inProgressCount: e.inProgressCount,
+                                      alreadyClosed: false,
+                                    }),
                                 },
                               ]
                             : [
+                                {
+                                  id: "reopen",
+                                  label: "继续开放",
+                                  icon: <Play size={15} strokeWidth={1.75} aria-hidden={true} />,
+                                  disabled: reopeningId === e.id,
+                                  onSelect: () => void handleReopenClick(e),
+                                },
+                              ]
+                      }
+                      menu={{
+                        label: "更多操作",
+                        items:
+                          st === "archived"
+                            ? [
+                                {
+                                  id: "copy",
+                                  label: "复制",
+                                  icon: <Copy size={16} strokeWidth={1.75} aria-hidden={true} />,
+                                  onSelect: () => openCopyDialog(e),
+                                },
+                              ]
+                            : [
+                                ...(st === "closed" && e.inProgressCount > 0
+                                  ? [
+                                      {
+                                        id: "collect",
+                                        label: `收缴草稿 (${e.inProgressCount})`,
+                                        icon: (
+                                          <CheckCheck
+                                            size={16}
+                                            strokeWidth={1.75}
+                                            aria-hidden={true}
+                                          />
+                                        ),
+                                        onSelect: () =>
+                                          setCloseTarget({
+                                            id: e.id,
+                                            name: e.name,
+                                            type: e.type,
+                                            classCount: e.classes.length,
+                                            inProgressCount: e.inProgressCount,
+                                            alreadyClosed: true,
+                                          }),
+                                      },
+                                    ]
+                                  : []),
+                                {
+                                  id: "deadline",
+                                  label: "修改截止时间",
+                                  icon: (
+                                    <CalendarClock
+                                      size={16}
+                                      strokeWidth={1.75}
+                                      aria-hidden={true}
+                                    />
+                                  ),
+                                  onSelect: () =>
+                                    setEditDeadlineTarget({
+                                      id: e.id,
+                                      name: e.name,
+                                      deadline: e.deadline,
+                                    }),
+                                },
+                                {
+                                  id: "copy",
+                                  label: "复制",
+                                  icon: <Copy size={16} strokeWidth={1.75} aria-hidden={true} />,
+                                  onSelect: () => openCopyDialog(e),
+                                },
                                 {
                                   id: "delete",
                                   label: e.attemptCount > 0 ? "下架归档" : "删除考试",
@@ -819,8 +946,7 @@ export function ExamsWorkspace({
                                   destructive: true,
                                   onSelect: () => setDeleteTarget(e),
                                 },
-                              ]),
-                        ],
+                              ],
                       }}
                     />
                   </div>
@@ -939,7 +1065,7 @@ export function ExamsWorkspace({
               options={[
                 { value: "all_active", label: "有效" },
                 { value: "active", label: "进行中" },
-                { value: "expired", label: "已截止" },
+                { value: "closed", label: "已结束" },
                 { value: "archived", label: "已下架" },
               ]}
             />
@@ -1207,6 +1333,45 @@ export function ExamsWorkspace({
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* 结束收卷 / 收缴草稿 / 继续开放 / 修改截止时间弹窗 */}
+      <CloseExamDialog
+        target={closeTarget}
+        onOpenChange={(open) => {
+          if (!open) setCloseTarget(null);
+        }}
+        onDone={(result) => {
+          toast({ type: "success", title: formatCloseExamToast(result) });
+          void reloadExams();
+        }}
+      />
+
+      <ReopenExamDialog
+        target={reopenTarget}
+        onOpenChange={(open) => {
+          if (!open) setReopenTarget(null);
+        }}
+        onDone={(result) => {
+          toast({ type: "success", title: `已继续开放「${result.examName}」` });
+          void reloadExams();
+        }}
+      />
+
+      <EditDeadlineDialog
+        target={editDeadlineTarget}
+        onOpenChange={(open) => {
+          if (!open) setEditDeadlineTarget(null);
+        }}
+        onDone={(result) => {
+          toast({
+            type: "success",
+            title: result.deadline
+              ? `已更新「${result.examName}」截止时间`
+              : `已将「${result.examName}」设为不限截止`,
+          });
+          void reloadExams();
+        }}
+      />
 
       {/* 下架 / 删除确认弹窗 */}
       <Dialog open={deleteTarget !== null} onOpenChange={(o) => !o && setDeleteTarget(null)}>

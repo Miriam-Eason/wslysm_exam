@@ -225,6 +225,7 @@ export async function getTeacherDashboard(
         name: true,
         type: true,
         deadline: true,
+        closedAt: true,
         createdAt: true,
         subjectRef: { select: { name: true, color: true } },
         classes: { select: { classId: true, class: { select: { name: true } } } },
@@ -288,9 +289,11 @@ export async function getTeacherDashboard(
   for (const b of savedBankRows) visibleBankSet.add(b.bankId);
   const visibleBankIds = Array.from(visibleBankSet);
 
-  // 进行中任务：未删除且尚未截止
+  // 进行中任务：未删除、未手动结束且尚未截止
   const ongoingRaw = exams
-    .filter((e) => e.deadline === null || e.deadline.getTime() > nowMs)
+    .filter(
+      (e) => e.closedAt === null && (e.deadline === null || e.deadline.getTime() > nowMs),
+    )
     .sort((a, b) => {
       if (a.deadline && b.deadline) {
         return a.deadline.getTime() - b.deadline.getTime();
