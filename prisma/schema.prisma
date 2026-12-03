@@ -38,9 +38,9 @@ enum AttemptStatus {
   SUBMITTED // 已提交
 }
 
-enum ResourceVisibility {
-  PRIVATE // 仅创建者自己可见
-  DEPARTMENT // 本系部教师可见（只读，默认）
+enum ResourceMemberRole {
+  MANAGER // 管理者：可编辑内容并管理使用者
+  VIEWER // 使用者：只读查看、组卷、复制、收藏
 }
 
 // ============================================================
@@ -54,10 +54,12 @@ model Department {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  teachers Teacher[]
-  subjects Subject[]
-  banks    QuestionBank[]
-  papers   Paper[]
+  teachers    Teacher[]
+  subjects    Subject[]
+  banks       QuestionBank[]
+  papers      Paper[]
+  bankShares  QuestionBankDepartmentShare[]
+  paperShares PaperDepartmentShare[]
 }
 
 model Subject {
@@ -117,8 +119,10 @@ model Teacher {
   classes         Class[] // 我创建的班级（Class.teacherId）
   teaching        ClassTeacher[] // 我授课的班级（M2M 关联）
   questionBanks   QuestionBank[]
+  bankMemberships QuestionBankMember[]
   savedBanks      TeacherSavedBank[]
   papers          Paper[]
+  paperMemberships PaperMember[]
   savedPapers     TeacherSavedPaper[]
   createdSubjects Subject[]
   createdChapters CourseChapter[]
@@ -185,31 +189,57 @@ model Enrollment {
 // ============================================================
 
 model QuestionBank {
-  id                    Int                @id @default(autoincrement())
+  id                    Int         @id @default(autoincrement())
   name                  String
-  description           String?            @db.Text
+  description           String?     @db.Text
   subject               String? // 迁移过渡期保留；应用层统一读写 subjectId
   subjectId             Int?
-  subjectRef            Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  subjectRef            Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   departmentId          Int?
-  department            Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  department            Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   createdBy             Int // 创建教师 id
-  teacher               Teacher            @relation(fields: [createdBy], references: [id])
-  visibility            ResourceVisibility @default(DEPARTMENT)
-  isPinned              Boolean            @default(false) // 创建者置顶状态
-  allowSelfPractice     Boolean            @default(false) // 默认关闭，须由教师主动开启后才对学生开放自主刷题
+  teacher               Teacher     @relation(fields: [createdBy], references: [id])
+  isPinned              Boolean     @default(false) // 创建者置顶状态
+  allowSelfPractice     Boolean     @default(false) // 默认关闭，须由教师主动开启后才对学生开放自主刷题
   copiedFromId          Int? // 弱引用：复制来源题库 ID
   copiedFromTeacherName String? // 快照：复制来源教师姓名（原库删后仍保留溯源展示）
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
 
   questions        Question[]
+  members          QuestionBankMember[]
+  departmentShares QuestionBankDepartmentShare[]
   savedBy          TeacherSavedBank[]
   selfPracticeLogs SelfPracticeLog[]
 
   @@index([createdBy, isPinned])
-  @@index([departmentId, visibility])
+  @@index([departmentId])
   @@index([subjectId])
+}
+
+model QuestionBankMember {
+  bankId    Int
+  teacherId Int
+  role      ResourceMemberRole @default(VIEWER)
+  createdAt DateTime           @default(now())
+
+  bank    QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  teacher Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([bankId, teacherId])
+  @@index([teacherId])
+}
+
+model QuestionBankDepartmentShare {
+  bankId       Int
+  departmentId Int
+  createdAt    DateTime @default(now())
+
+  bank       QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  department Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([bankId, departmentId])
+  @@index([departmentId])
 }
 
 model TeacherSavedBank {
@@ -286,31 +316,57 @@ model QuestionKnowledgePoint {
 // ============================================================
 
 model Paper {
-  id                    Int                @id @default(autoincrement())
-  name                  String             @db.VarChar(100)
-  description           String?            @db.Text
+  id                    Int         @id @default(autoincrement())
+  name                  String      @db.VarChar(100)
+  description           String?     @db.Text
   departmentId          Int?
-  department            Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  department            Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   subjectId             Int?
-  subjectRef            Subject?           @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  subjectRef            Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   createdBy             Int
-  teacher               Teacher            @relation(fields: [createdBy], references: [id])
-  visibility            ResourceVisibility @default(DEPARTMENT)
-  isPinned              Boolean            @default(false)
+  teacher               Teacher     @relation(fields: [createdBy], references: [id])
+  isPinned              Boolean     @default(false)
   blueprint             Json? // { mode, bankIds[], rules[] }
   copiedFromId          Int?
   copiedFromTeacherName String?
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @updatedAt
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
   deletedAt             DateTime? // 软删除或归档
 
-  questions PaperQuestion[]
-  savedBy   TeacherSavedPaper[]
-  exams     Exam[]
+  questions        PaperQuestion[]
+  members          PaperMember[]
+  departmentShares PaperDepartmentShare[]
+  savedBy          TeacherSavedPaper[]
+  exams            Exam[]
 
   @@index([createdBy, deletedAt])
-  @@index([departmentId, visibility, deletedAt])
+  @@index([departmentId, deletedAt])
   @@index([subjectId])
+}
+
+model PaperMember {
+  paperId   Int
+  teacherId Int
+  role      ResourceMemberRole @default(VIEWER)
+  createdAt DateTime           @default(now())
+
+  paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([paperId, teacherId])
+  @@index([teacherId])
+}
+
+model PaperDepartmentShare {
+  paperId      Int
+  departmentId Int
+  createdAt    DateTime @default(now())
+
+  paper      Paper      @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([paperId, departmentId])
+  @@index([departmentId])
 }
 
 model PaperQuestion {

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { loadClassForTeacher } from "@/lib/class-access";
 import { prisma } from "@/lib/prisma";
+import { getTeacherShellMeta } from "@/lib/teacher-access";
 import { ClassDetailWorkspace } from "@/components/teacher/classes/class-detail-workspace";
 
 export const metadata = {
@@ -29,10 +30,7 @@ export default async function TeacherClassDetailPage({
       orderBy: { student: { studentNo: "asc" } },
       select: { student: { select: { id: true, studentNo: true, name: true } } },
     }),
-    prisma.teacher.findUnique({
-      where: { id: teacherId },
-      select: { name: true, username: true, isAdmin: true },
-    }),
+    getTeacherShellMeta(teacherId),
   ]);
 
   const serverNowMs = new Date().getTime();
@@ -41,6 +39,7 @@ export default async function TeacherClassDetailPage({
     <ClassDetailWorkspace
       userName={teacherMeta?.name ?? session.user.name ?? "教师"}
       userUsername={teacherMeta?.username ?? "teacher"}
+      userDepartmentName={teacherMeta?.departmentName ?? null}
       isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
       classMeta={{
         id: cls.id,

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import { canReadRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
@@ -16,6 +16,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const bankId = Number((await params).id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权复制该题库");
+
   const source = await prisma.questionBank.findUnique({
     where: { id: bankId },
     include: {
@@ -25,7 +29,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     },
   });
   if (!source) return fail("NOT_FOUND", "题库不存在");
-  if (!canReadBank(teacher, source)) return fail("FORBIDDEN", "无权复制该题库");
 
   const subjectName = source.subjectRef?.name ?? source.subject ?? null;
   const sameDepartment = source.departmentId === teacher.departmentId;
@@ -39,7 +42,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         subjectId: sameDepartment ? source.subjectId : null,
         departmentId: teacher.departmentId,
         createdBy: teacher.id,
-        visibility: "PRIVATE",
         allowSelfPractice: false,
         copiedFromId: source.id,
         copiedFromTeacherName: source.teacher.name,
@@ -77,7 +79,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       id: copied.id,
       name: copied.name,
       questionCount: source.questions.length,
-      visibility: copied.visibility,
     },
     { status: 201 },
   );

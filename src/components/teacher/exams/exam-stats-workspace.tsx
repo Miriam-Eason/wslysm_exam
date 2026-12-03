@@ -235,12 +235,14 @@ function QuestionAnalysisRow({ q }: { q: QuestionStat }) {
 export function ExamStatsWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   exam,
   initialStats,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   exam: ExamMeta;
   initialStats: ExamStats;
@@ -766,6 +768,7 @@ export function ExamStatsWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="exams"
       mobileNavOpen={mobileNavOpen}

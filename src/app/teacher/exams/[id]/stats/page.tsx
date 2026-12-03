@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getExamStats } from "@/lib/stats";
-import { canReadPaper } from "@/lib/teacher-access";
+import { canReadRole, getPaperAccessRole, getTeacherShellMeta } from "@/lib/teacher-access";
 import { ExamStatsWorkspace } from "@/components/teacher/exams/exam-stats-workspace";
 
 export const metadata = {
@@ -34,32 +34,20 @@ export default async function TeacherExamStatsPage({
         type: true,
         deadline: true,
         deletedAt: true,
-        paper: {
-          select: {
-            id: true,
-            createdBy: true,
-            departmentId: true,
-            visibility: true,
-            deletedAt: true,
-          },
-        },
+        paperId: true,
       },
     }),
-    prisma.teacher.findUnique({
-      where: { id: teacherId },
-      select: { name: true, username: true, isAdmin: true, departmentId: true },
-    }),
+    getTeacherShellMeta(teacherId),
   ]);
   if (!exam) notFound();
 
-  const paperId =
-    exam.paper &&
-    canReadPaper(
-      { id: teacherId, departmentId: teacherMeta?.departmentId ?? null },
-      exam.paper,
-    )
-      ? exam.paper.id
-      : null;
+  let paperId: number | null = null;
+  if (exam.paperId && teacherMeta) {
+    const paperAccess = await getPaperAccessRole(prisma, teacherMeta, exam.paperId);
+    if (paperAccess && canReadRole(paperAccess.role)) {
+      paperId = paperAccess.paper.id;
+    }
+  }
 
   const stats = await getExamStats(examId, parsedClassId, { wrongOnly: true });
 
@@ -67,6 +55,7 @@ export default async function TeacherExamStatsPage({
     <ExamStatsWorkspace
       userName={teacherMeta?.name ?? session.user.name ?? "教师"}
       userUsername={teacherMeta?.username ?? "teacher"}
+      userDepartmentName={teacherMeta?.departmentName ?? null}
       isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
       exam={{
         id: exam.id,

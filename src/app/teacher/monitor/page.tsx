@@ -1,5 +1,6 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
+import { getTeacherShellMeta } from "@/lib/teacher-access";
 import {
   getClassMonitorHeatmap,
   getClassMonitorOverview,
@@ -28,10 +29,7 @@ export default async function TeacherMonitorPage({
   const teacherId = Number(session.user.id);
 
   const [teacherMeta, classes] = await Promise.all([
-    prisma.teacher.findUnique({
-      where: { id: teacherId },
-      select: { name: true, username: true, isAdmin: true },
-    }),
+    getTeacherShellMeta(teacherId),
     prisma.class.findMany({
       where: { teachers: { some: { teacherId } } },
       orderBy: { createdAt: "desc" },
@@ -88,6 +86,7 @@ export default async function TeacherMonitorPage({
     <MonitorWorkspace
       userName={teacherMeta?.name ?? session.user.name ?? "教师"}
       userUsername={teacherMeta?.username ?? "teacher"}
+      userDepartmentName={teacherMeta?.departmentName ?? null}
       isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
       classes={classes.map((c) => ({
         id: c.id,

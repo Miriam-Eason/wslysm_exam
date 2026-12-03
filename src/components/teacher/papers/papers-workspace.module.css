@@ -438,6 +438,17 @@
   min-width: 0;
 }
 
+.collabAvatarBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @media (max-width: 640px) {
   .paperActions {
     justify-content: flex-end;

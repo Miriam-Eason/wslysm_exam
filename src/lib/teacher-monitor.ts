@@ -412,28 +412,30 @@ async function loadTeacherClassScope(teacherId: number, classId: number) {
         subjectRef: { select: { id: true, name: true, color: true } },
       },
     }),
-    deptId !== null
-      ? prisma.teacherSavedBank.findMany({
-          where: {
-            teacherId,
-            bank: {
-              visibility: "DEPARTMENT",
-              departmentId: deptId,
-              createdBy: { not: teacherId },
-            },
-          },
+    prisma.teacherSavedBank.findMany({
+      where: {
+        teacherId,
+        bank: {
+          createdBy: { not: teacherId },
+          OR: [
+            { members: { some: { teacherId } } },
+            ...(deptId !== null
+              ? [{ departmentShares: { some: { departmentId: deptId } } }]
+              : []),
+          ],
+        },
+      },
+      select: {
+        bank: {
           select: {
-            bank: {
-              select: {
-                id: true,
-                name: true,
-                subjectId: true,
-                subjectRef: { select: { id: true, name: true, color: true } },
-              },
-            },
+            id: true,
+            name: true,
+            subjectId: true,
+            subjectRef: { select: { id: true, name: true, color: true } },
           },
-        })
-      : Promise.resolve([]),
+        },
+      },
+    }),
   ]);
 
   const scopedExams: ScopedExam[] = exams.map((e) => ({

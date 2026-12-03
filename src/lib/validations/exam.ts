@@ -37,7 +37,6 @@ export const createExamSchema = z
       .object({
         enabled: z.boolean(),
         paperName: z.string().trim().max(100).optional(),
-        visibility: z.enum(["PRIVATE", "DEPARTMENT"]).optional().default("DEPARTMENT"),
       })
       .optional(),
   })

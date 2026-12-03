@@ -1,4 +1,4 @@
-// 标准试卷详情 / 编辑编排 / 删除
+// 标准试卷详情 / 编辑编排（归属者与管理者）/ 删除（仅归属者）
 import type { NextRequest } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -6,11 +6,14 @@ import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { updatePaperSchema } from "@/lib/validations/paper";
 import {
-  canReadBank,
-  canReadPaper,
-  canWritePaper,
+  canChangeResourceSubject,
+  canReadRole,
+  canWriteRole,
+  getPaperAccessRole,
   getTeacherContext,
+  normalizeSubjectName,
   resolveOrCreateSubject,
+  resolveResourceAccessRole,
 } from "@/lib/teacher-access";
 
 function parseId(idParam: string): number | null {
@@ -28,21 +31,37 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const paperId = parseId((await params).id);
   if (!paperId) return fail("VALIDATION", "无效的试卷 ID");
 
-  const paper = await prisma.paper.findUnique({
-    where: { id: paperId },
-    include: {
-      teacher: { select: { name: true } },
-      subjectRef: { select: { id: true, name: true, color: true } },
-      questions: { orderBy: { order: "asc" } },
-      _count: { select: { exams: true } },
-    },
-  });
-  if (!paper || paper.deletedAt) return fail("NOT_FOUND", "试卷不存在");
-  if (!canReadPaper(teacher, paper)) return fail("FORBIDDEN", "无权查看该试卷");
+  const access = await getPaperAccessRole(prisma, teacher, paperId);
+  if (!access) return fail("NOT_FOUND", "试卷不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权查看该试卷");
 
-  const saved = await prisma.teacherSavedPaper.findUnique({
-    where: { teacherId_paperId: { teacherId: teacher.id, paperId } },
-  });
+  const [paper, saved] = await Promise.all([
+    prisma.paper.findUnique({
+      where: { id: paperId },
+      include: {
+        teacher: { select: { name: true, department: { select: { name: true } } } },
+        subjectRef: { select: { id: true, name: true, color: true } },
+        questions: { orderBy: { order: "asc" } },
+        members: {
+          orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+          select: {
+            teacherId: true,
+            role: true,
+            teacher: { select: { name: true, department: { select: { name: true } } } },
+          },
+        },
+        departmentShares: {
+          orderBy: { createdAt: "asc" },
+          select: { department: { select: { name: true } } },
+        },
+        _count: { select: { exams: true } },
+      },
+    }),
+    prisma.teacherSavedPaper.findUnique({
+      where: { teacherId_paperId: { teacherId: teacher.id, paperId } },
+    }),
+  ]);
+  if (!paper || paper.deletedAt) return fail("NOT_FOUND", "试卷不存在");
 
   const totalScore =
     Math.round(paper.questions.reduce((sum, q) => sum + q.score, 0) * 100) / 100;
@@ -53,11 +72,21 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     description: paper.description,
     subjectId: paper.subjectId,
     subject: paper.subjectRef?.name ?? null,
-    visibility: paper.visibility,
     isPinned: paper.createdBy === teacher.id ? paper.isPinned : Boolean(saved?.isPinned),
     isOwner: paper.createdBy === teacher.id,
+    accessRole: access.role,
+    canWrite: canWriteRole(access.role),
+    canChangeSubject: canChangeResourceSubject(teacher, paper, access.role),
     isSaved: Boolean(saved),
     ownerName: paper.teacher.name,
+    ownerDepartmentName: paper.teacher.department?.name ?? null,
+    membersPreview: paper.members.map((m) => ({
+      teacherId: m.teacherId,
+      name: m.teacher.name,
+      departmentName: m.teacher.department?.name ?? null,
+      role: m.role,
+    })),
+    departmentShareNames: paper.departmentShares.map((d) => d.department.name),
     copiedFromId: paper.copiedFromId,
     copiedFromTeacherName: paper.copiedFromTeacherName,
     blueprint: paper.blueprint,
@@ -91,19 +120,35 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const paperId = parseId((await params).id);
   if (!paperId) return fail("VALIDATION", "无效的试卷 ID");
 
+  const access = await getPaperAccessRole(prisma, teacher, paperId);
+  if (!access) return fail("NOT_FOUND", "试卷不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "仅归属者或管理者可编辑该试卷");
+
   const existing = await prisma.paper.findUnique({
     where: { id: paperId },
-    include: { questions: true },
+    include: {
+      subjectRef: { select: { name: true } },
+      questions: true,
+    },
   });
   if (!existing || existing.deletedAt) return fail("NOT_FOUND", "试卷不存在");
-  if (!canWritePaper(teacher, existing)) return fail("FORBIDDEN", "仅创建者可编辑该试卷");
 
   const body = await req.json().catch(() => null);
   const parsed = updatePaperSchema.safeParse(body);
   if (!parsed.success) return fail("VALIDATION", "参数校验失败", parsed.error.flatten());
 
+  const existingSubjectName = existing.subjectRef?.name ?? null;
+  const inputSubjectName = normalizeSubjectName(parsed.data.subjectName);
+  const isSubjectChanging =
+    (parsed.data.subjectId !== undefined && parsed.data.subjectId !== existing.subjectId) ||
+    (parsed.data.subjectName !== undefined &&
+      inputSubjectName !== normalizeSubjectName(existingSubjectName));
+
   let subjectUpdate: { subjectId?: number | null } = {};
-  if (parsed.data.subjectId !== undefined || parsed.data.subjectName !== undefined) {
+  if (isSubjectChanging) {
+    if (!canChangeResourceSubject(teacher, existing, access.role)) {
+      return fail("FORBIDDEN", "外系部管理者不可修改试卷所属科目");
+    }
     try {
       const resolved = await resolveOrCreateSubject(
         existing.departmentId ?? teacher.departmentId,
@@ -134,7 +179,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         where: { id: { in: [...new Set(newQuestionIds)] } },
         include: {
           bank: {
-            select: { id: true, name: true, createdBy: true, departmentId: true, visibility: true },
+            select: {
+              id: true,
+              name: true,
+              createdBy: true,
+              departmentId: true,
+              members: {
+                where: { teacherId: teacher.id },
+                select: { teacherId: true, role: true },
+              },
+              departmentShares:
+                teacher.departmentId !== null
+                  ? {
+                      where: { departmentId: teacher.departmentId },
+                      select: { departmentId: true },
+                    }
+                  : false,
+            },
           },
         },
       })
@@ -150,14 +211,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       } else if (item.questionId !== undefined) {
         const q = newQById.get(item.questionId);
         if (!q) return fail("NOT_FOUND", `题目 ${item.questionId} 不存在`);
-        if (!canReadBank(teacher, q.bank)) {
+        const bankRole = resolveResourceAccessRole(teacher, {
+          createdBy: q.bank.createdBy,
+          departmentId: q.bank.departmentId,
+          members: q.bank.members,
+          departmentShares: Array.isArray(q.bank.departmentShares) ? q.bank.departmentShares : [],
+        });
+        if (!canReadRole(bankRole)) {
           return fail("FORBIDDEN", `无权引用题库「${q.bank.name}」的题目`);
         }
       }
     }
   }
-
-  const nextVisibility = parsed.data.visibility;
 
   await prisma.$transaction(async (tx) => {
     await tx.paper.update({
@@ -168,15 +233,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           description: parsed.data.description || null,
         }),
         ...subjectUpdate,
-        ...(nextVisibility !== undefined && { visibility: nextVisibility }),
       },
     });
-
-    if (nextVisibility === "PRIVATE" && existing.visibility !== "PRIVATE") {
-      await tx.teacherSavedPaper.deleteMany({
-        where: { paperId, teacherId: { not: existing.createdBy } },
-      });
-    }
 
     if (parsed.data.questions) {
       const rebuilt = parsed.data.questions.map((item, idx) => {
@@ -253,11 +311,13 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     include: { _count: { select: { exams: true } } },
   });
   if (!paper || paper.deletedAt) return fail("NOT_FOUND", "试卷不存在");
-  if (paper.createdBy !== g.userId) return fail("FORBIDDEN", "仅创建者可删除该试卷");
+  if (paper.createdBy !== g.userId) return fail("FORBIDDEN", "仅归属者可删除该试卷");
 
   if (paper._count.exams > 0) {
     await prisma.$transaction([
       prisma.paper.update({ where: { id: paperId }, data: { deletedAt: new Date() } }),
+      prisma.paperMember.deleteMany({ where: { paperId } }),
+      prisma.paperDepartmentShare.deleteMany({ where: { paperId } }),
       prisma.teacherSavedPaper.deleteMany({ where: { paperId } }),
     ]);
     return ok({ id: paperId, softDeleted: true });

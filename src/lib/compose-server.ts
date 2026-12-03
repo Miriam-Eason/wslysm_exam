@@ -2,7 +2,11 @@
 import { prisma } from "@/lib/prisma";
 import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
 import { questionIdentityHash } from "@/lib/question-hash";
-import { canReadBank, type TeacherContext } from "@/lib/teacher-access";
+import {
+  canReadRole,
+  resolveResourceAccessRole,
+  type TeacherContext,
+} from "@/lib/teacher-access";
 import { dedupeCandidatesAcrossBanks, type CrossBankCandidate } from "@/lib/exam-compose";
 import type { Diff, QType } from "@/lib/question";
 
@@ -53,7 +57,17 @@ export async function loadReadableBanksQuestions(
       subject: true,
       createdBy: true,
       departmentId: true,
-      visibility: true,
+      members: {
+        where: { teacherId: teacher.id },
+        select: { teacherId: true, role: true },
+      },
+      departmentShares:
+        teacher.departmentId !== null
+          ? {
+              where: { departmentId: teacher.departmentId },
+              select: { departmentId: true },
+            }
+          : false,
     },
   });
 
@@ -62,7 +76,13 @@ export async function loadReadableBanksQuestions(
   }
 
   for (const bank of banks) {
-    if (!canReadBank(teacher, bank)) {
+    const role = resolveResourceAccessRole(teacher, {
+      createdBy: bank.createdBy,
+      departmentId: bank.departmentId,
+      members: bank.members,
+      departmentShares: Array.isArray(bank.departmentShares) ? bank.departmentShares : [],
+    });
+    if (!canReadRole(role)) {
       return { ok: false, code: "FORBIDDEN", message: `无权使用题库「${bank.name}」` };
     }
   }

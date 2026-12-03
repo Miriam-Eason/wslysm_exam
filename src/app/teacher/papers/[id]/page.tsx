@@ -1,7 +1,15 @@
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { canReadPaper, getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
+import {
+  canChangeResourceSubject,
+  canReadRole,
+  canWriteRole,
+  getTeacherShellMeta,
+  resolveResourceAccessRole,
+  subjectColorForName,
+} from "@/lib/teacher-access";
+import { loadComposerBanks } from "@/lib/teacher-resources";
 import { PaperDetailWorkspace } from "@/components/teacher/papers/paper-detail-workspace";
 import type { QType } from "@/lib/question";
 
@@ -15,7 +23,7 @@ export default async function TeacherPaperDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const session = await requireRole("teacher");
-  const teacher = await getTeacherContext(Number(session.user.id));
+  const teacher = await getTeacherShellMeta(Number(session.user.id));
   if (!teacher) notFound();
 
   const paperId = Number((await params).id);
@@ -24,98 +32,89 @@ export default async function TeacherPaperDetailPage({
   const paper = await prisma.paper.findUnique({
     where: { id: paperId },
     include: {
-      teacher: { select: { name: true } },
-      subjectRef: { select: { name: true } },
+      teacher: { select: { name: true, department: { select: { name: true } } } },
+      subjectRef: { select: { id: true, name: true, color: true } },
       questions: { orderBy: { order: "asc" } },
+      members: {
+        orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+        select: {
+          teacherId: true,
+          role: true,
+          teacher: { select: { name: true, department: { select: { name: true } } } },
+        },
+      },
+      departmentShares: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          departmentId: true,
+          department: { select: { name: true } },
+        },
+      },
       _count: { select: { exams: true } },
     },
   });
-  if (!paper || paper.deletedAt || !canReadPaper(teacher, paper)) notFound();
+  if (!paper || paper.deletedAt) notFound();
 
-  const isOwner = paper.createdBy === teacher.id;
+  const accessRole = resolveResourceAccessRole(teacher, {
+    createdBy: paper.createdBy,
+    departmentId: paper.departmentId,
+    deletedAt: paper.deletedAt,
+    members: paper.members,
+    departmentShares: paper.departmentShares,
+  });
+  if (!canReadRole(accessRole)) notFound();
 
-  const [savedRecord, subjects, ownBanks, savedBankRows, teacherMeta] = await Promise.all([
+  const isOwner = accessRole === "OWNER";
+  const canWrite = canWriteRole(accessRole);
+  const canChangeSubject = canChangeResourceSubject(teacher, paper, accessRole);
+
+  const subjectOwnerDeptId = paper.departmentId ?? teacher.departmentId;
+
+  const [savedRecord, subjects, composerBanks] = await Promise.all([
     isOwner
       ? Promise.resolve(null)
       : prisma.teacherSavedPaper.findUnique({
           where: { teacherId_paperId: { teacherId: teacher.id, paperId } },
         }),
-    teacher.departmentId
+    subjectOwnerDeptId
       ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
+          where: { departmentId: subjectOwnerDeptId },
           orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
           select: { id: true, name: true, color: true },
         })
       : Promise.resolve([]),
-    isOwner
-      ? prisma.questionBank.findMany({
-          where: { createdBy: teacher.id },
-          orderBy: { updatedAt: "desc" },
-          include: {
-            subjectRef: { select: { name: true } },
-            _count: { select: { questions: true } },
-          },
-        })
-      : Promise.resolve([]),
-    isOwner
-      ? prisma.teacherSavedBank.findMany({
-          where: {
-            teacherId: teacher.id,
-            bank: {
-              visibility: "DEPARTMENT",
-              ...(teacher.departmentId ? { departmentId: teacher.departmentId } : {}),
-              createdBy: { not: teacher.id },
-            },
-          },
-          include: {
-            bank: {
-              include: {
-                subjectRef: { select: { name: true } },
-                _count: { select: { questions: true } },
-              },
-            },
-          },
-        })
-      : Promise.resolve([]),
-    prisma.teacher.findUnique({
-      where: { id: teacher.id },
-      select: { name: true, username: true, isAdmin: true },
-    }),
+    canWrite ? loadComposerBanks(teacher) : Promise.resolve([]),
   ]);
 
   const blueprint = paper.blueprint as { bankIds?: number[] } | null;
   const blueprintBankIds = Array.isArray(blueprint?.bankIds) ? blueprint.bankIds : [];
 
-  const readableBanks = [
-    ...ownBanks.map((b) => ({
-      id: b.id,
-      name: b.name,
-      subject: b.subjectRef?.name ?? b.subject ?? null,
-      questionCount: b._count.questions,
-    })),
-    ...savedBankRows.map((s) => ({
-      id: s.bank.id,
-      name: s.bank.name,
-      subject: s.bank.subjectRef?.name ?? s.bank.subject ?? null,
-      questionCount: s.bank._count.questions,
-    })),
-  ];
-
   return (
     <PaperDetailWorkspace
-      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
-      userUsername={teacherMeta?.username ?? "teacher"}
-      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      userName={teacher.name}
+      userUsername={teacher.username}
+      userDepartmentName={teacher.departmentName}
+      isAdmin={teacher.isAdmin}
       initialPaper={{
         id: paper.id,
         name: paper.name,
         description: paper.description,
         subjectId: paper.subjectId,
         subject: paper.subjectRef?.name ?? null,
-        visibility: paper.visibility,
         isOwner,
+        accessRole: accessRole === "NONE" ? "DEPARTMENT" : accessRole,
+        canWrite,
+        canChangeSubject,
         isSaved: Boolean(savedRecord),
         ownerName: paper.teacher.name,
+        ownerDepartmentName: paper.teacher.department?.name ?? null,
+        membersPreview: paper.members.map((m) => ({
+          teacherId: m.teacherId,
+          name: m.teacher.name,
+          departmentName: m.teacher.department?.name ?? null,
+          role: m.role,
+        })),
+        departmentShareNames: paper.departmentShares.map((d) => d.department.name),
         publishedCount: paper._count.exams,
         blueprintBankIds,
         questions: paper.questions.map((q) => ({
@@ -135,8 +134,14 @@ export default async function TeacherPaperDetailPage({
         id: s.id,
         name: s.name,
         color: s.color ?? subjectColorForName(s.name),
+        isOwnDepartment: canChangeSubject,
       }))}
-      readableBanks={readableBanks}
+      readableBanks={composerBanks.map((b) => ({
+        id: b.id,
+        name: b.name,
+        subject: b.subject,
+        questionCount: b.questionCount,
+      }))}
     />
   );
 }

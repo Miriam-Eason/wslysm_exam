@@ -6,7 +6,7 @@ import {
   Difficulty,
   ExamType,
   AttemptStatus,
-  ResourceVisibility,
+  ResourceMemberRole,
   Prisma,
 } from "@prisma/client";
 import bcrypt from "bcryptjs";
@@ -58,9 +58,13 @@ async function main() {
   await prisma.examQuestion.deleteMany();
   await prisma.exam.deleteMany();
   await prisma.teacherSavedPaper.deleteMany();
+  await prisma.paperMember.deleteMany();
+  await prisma.paperDepartmentShare.deleteMany();
   await prisma.paperQuestion.deleteMany();
   await prisma.paper.deleteMany();
   await prisma.teacherSavedBank.deleteMany();
+  await prisma.questionBankMember.deleteMany();
+  await prisma.questionBankDepartmentShare.deleteMany();
   await prisma.questionKnowledgePoint.deleteMany();
   await prisma.question.deleteMany();
   await prisma.knowledgePoint.deleteMany();
@@ -78,6 +82,9 @@ async function main() {
   console.log("🏛️ 创建系部与教师 / 超管...");
   const defaultDept = await prisma.department.create({
     data: { name: "酒店管理系", sortOrder: 1 },
+  });
+  const advanceDept = await prisma.department.create({
+    data: { name: "升学部", sortOrder: 2 },
   });
   const adminHash = await bcrypt.hash("admin123", 10);
   const teacherHash = await bcrypt.hash("teacher123", 10);
@@ -105,6 +112,14 @@ async function main() {
       passwordHash: teacherHash,
       name: "李老师",
       departmentId: defaultDept.id,
+    },
+  });
+  const teacher3 = await prisma.teacher.create({
+    data: {
+      username: "teacher03",
+      passwordHash: teacherHash,
+      name: "王老师",
+      departmentId: advanceDept.id,
     },
   });
 
@@ -192,8 +207,13 @@ async function main() {
       departmentId: defaultDept.id,
       description: "示例题库，含四种题型",
       createdBy: teacher1.id,
-      visibility: ResourceVisibility.DEPARTMENT,
       allowSelfPractice: true,
+      departmentShares: {
+        create: [{ departmentId: defaultDept.id }],
+      },
+      members: {
+        create: [{ teacherId: teacher3.id, role: ResourceMemberRole.MANAGER }],
+      },
     },
   });
   await prisma.questionBank.create({
@@ -203,7 +223,9 @@ async function main() {
       subjectId: subjectMath.id,
       departmentId: defaultDept.id,
       createdBy: teacher1.id,
-      visibility: ResourceVisibility.DEPARTMENT,
+      departmentShares: {
+        create: [{ departmentId: defaultDept.id }],
+      },
     },
   });
   // 同系部教师收藏引用示例
@@ -305,7 +327,12 @@ async function main() {
       departmentId: defaultDept.id,
       subjectId: subjectGeneral.id,
       createdBy: teacher1.id,
-      visibility: ResourceVisibility.DEPARTMENT,
+      departmentShares: {
+        create: [{ departmentId: defaultDept.id }],
+      },
+      members: {
+        create: [{ teacherId: teacher3.id, role: ResourceMemberRole.VIEWER }],
+      },
       questions: {
         create: bank1Questions.map((q, idx) => ({
           sourceId: q.id,
@@ -488,7 +515,7 @@ async function main() {
   console.log("\n✅ Seed 完成！");
   console.log("   登录账号：");
   console.log("   - 超管 admin / admin123");
-  console.log("   - 教师 teacher01 / teacher123, teacher02 / teacher123");
+  console.log("   - 教师 teacher01 / teacher123, teacher02 / teacher123, teacher03 / teacher123");
   console.log(`   - 学生 学号(${students[0].studentNo} 等) / ${DEFAULT_STUDENT_PWD}`);
 }
 

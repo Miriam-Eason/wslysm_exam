@@ -10,7 +10,14 @@ import {
   type QuestionOption,
 } from "@/lib/question";
 import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
-import { canReadBank, getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
+import {
+  canChangeResourceSubject,
+  canReadRole,
+  canWriteRole,
+  getTeacherShellMeta,
+  resolveResourceAccessRole,
+  subjectColorForName,
+} from "@/lib/teacher-access";
 import { BankDetailWorkspace } from "@/components/teacher/bank-detail/bank-detail-workspace";
 import type { BankDetailQuestion } from "@/components/teacher/bank-detail/types";
 
@@ -35,7 +42,7 @@ export default async function TeacherBankDetailPage({
   }>;
 }) {
   const session = await requireRole("teacher");
-  const teacher = await getTeacherContext(Number(session.user.id));
+  const teacher = await getTeacherShellMeta(Number(session.user.id));
   if (!teacher) notFound();
 
   const { id } = await params;
@@ -45,13 +52,43 @@ export default async function TeacherBankDetailPage({
   const bank = await prisma.questionBank.findUnique({
     where: { id: bankId },
     include: {
-      teacher: { select: { name: true } },
-      subjectRef: { select: { name: true, color: true } },
+      teacher: { select: { name: true, department: { select: { name: true } } } },
+      subjectRef: { select: { name: true, color: true, departmentId: true } },
+      members: {
+        orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+        select: {
+          teacherId: true,
+          role: true,
+          teacher: { select: { name: true, department: { select: { name: true } } } },
+        },
+      },
+      departmentShares: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          departmentId: true,
+          department: { select: { name: true } },
+        },
+      },
     },
   });
-  if (!bank || !canReadBank(teacher, bank)) notFound();
+  if (!bank) notFound();
 
-  const isOwner = bank.createdBy === teacher.id;
+  const accessRole = resolveResourceAccessRole(teacher, {
+    createdBy: bank.createdBy,
+    departmentId: bank.departmentId,
+    members: bank.members,
+    departmentShares: bank.departmentShares,
+  });
+  if (!canReadRole(accessRole)) notFound();
+
+  const isOwner = accessRole === "OWNER";
+  const canWrite = canWriteRole(accessRole);
+  const canChangeSubject = canChangeResourceSubject(teacher, bank, accessRole);
+  const canManageChapters =
+    bank.subjectId !== null &&
+    (teacher.isAdmin ||
+      canWrite ||
+      (teacher.departmentId !== null && bank.subjectRef?.departmentId === teacher.departmentId));
 
   const sp = await searchParams;
   const filterQuery = (sp.q ?? "").trim();
@@ -104,7 +141,6 @@ export default async function TeacherBankDetailPage({
     difficultyRows,
     savedRecord,
     courseChapters,
-    teacherMeta,
   ] = await Promise.all([
     prisma.question.count({ where }),
     prisma.question.count({ where: { bankId } }),
@@ -124,10 +160,6 @@ export default async function TeacherBankDetailPage({
           select: { id: true, name: true, sortOrder: true },
         })
       : Promise.resolve([]),
-    prisma.teacher.findUnique({
-      where: { id: teacher.id },
-      select: { name: true, username: true, isAdmin: true },
-    }),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -199,17 +231,29 @@ export default async function TeacherBankDetailPage({
 
   return (
     <BankDetailWorkspace
-      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
-      userUsername={teacherMeta?.username ?? "teacher"}
-      isAdmin={Boolean(teacherMeta?.isAdmin)}
+      userName={teacher.name}
+      userUsername={teacher.username}
+      userDepartmentName={teacher.departmentName}
+      isAdmin={teacher.isAdmin}
       bank={{
         id: bank.id,
         name: bank.name,
         description: bank.description,
-        visibility: bank.visibility,
         allowSelfPractice: bank.allowSelfPractice,
         ownerName: bank.teacher.name,
+        ownerDepartmentName: bank.teacher.department?.name ?? null,
         isOwner,
+        accessRole: accessRole === "NONE" ? "DEPARTMENT" : accessRole,
+        canWrite,
+        canChangeSubject,
+        canManageChapters,
+        membersPreview: bank.members.map((m) => ({
+          teacherId: m.teacherId,
+          name: m.teacher.name,
+          departmentName: m.teacher.department?.name ?? null,
+          role: m.role,
+        })),
+        departmentShareNames: bank.departmentShares.map((d) => d.department.name),
         initialSaved: Boolean(savedRecord),
         subjectId: bank.subjectId,
         subjectName,

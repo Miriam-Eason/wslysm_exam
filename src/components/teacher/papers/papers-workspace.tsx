@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Send,
+  Share2,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -22,6 +23,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
+import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
 import { ButtonGroup } from "@/components/arc/button-group/button-group";
@@ -47,6 +49,11 @@ import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
+import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+import {
+  buildCollaboratorAvatars,
+  formatShareSummaryText,
+} from "@/components/teacher/shared/share-helpers";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import type { PaperPayload, PaperSummary } from "./types";
@@ -58,11 +65,13 @@ const RAIL_IDLE_MS = 5000;
 export function PapersWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialData,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialData: PaperPayload;
 }) {
@@ -86,6 +95,7 @@ export function PapersWorkspace({
   const [railHovering, setRailHovering] = useState(false);
   const [railActivityTick, setRailActivityTick] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [shareTarget, setShareTarget] = useState<PaperSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<PaperSummary | null>(null);
 
   const desktopSearchRef = useRef<HTMLInputElement>(null);
@@ -95,7 +105,11 @@ export function PapersWorkspace({
   const lastScrollTopRef = useRef(0);
 
   const anyMobileOverlayOpen =
-    mobileNavOpen || mobileFilterOpen || mobileSearchOpen || deleteTarget !== null;
+    mobileNavOpen ||
+    mobileFilterOpen ||
+    mobileSearchOpen ||
+    shareTarget !== null ||
+    deleteTarget !== null;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -204,7 +218,7 @@ export function PapersWorkspace({
       .map((p) => ({
         id: String(p.id),
         title: p.name,
-        group: "系部共享",
+        group: "共享试卷",
         meta: `${p.questionCount} 题 · ${p.totalScore} 分 · ${p.ownerName}`,
         icon: <FileSpreadsheet size={16} strokeWidth={1.75} aria-hidden={true} />,
         keywords: [p.subject ?? "", p.ownerName, p.description ?? ""].filter(Boolean),
@@ -600,12 +614,20 @@ export function PapersWorkspace({
           <div className={styles.listCard} role="list" aria-label="试卷列表">
             {pageItems.map((p) => {
               const showSubjectInRow = !selectedSubject && p.subject;
-              const visibilityText =
-                p.origin === "own"
-                  ? p.visibility === "DEPARTMENT"
-                    ? "系部共享"
-                    : "私有"
-                  : `引用自 ${p.ownerName}`;
+              const visibilityText = formatShareSummaryText({
+                origin: p.origin,
+                accessRole: p.accessRole,
+                ownerName: p.ownerName,
+                departmentShareNames: p.departmentShareNames,
+                memberCount: p.membersPreview.length,
+              });
+              const avatarMembers =
+                p.membersPreview.length > 0
+                  ? buildCollaboratorAvatars(
+                      { name: p.ownerName, departmentName: p.ownerDepartmentName },
+                      p.membersPreview,
+                    )
+                  : [];
 
               return (
                 <div key={`${p.origin}-${p.id}`} className={styles.paperRow} role="listitem">
@@ -659,11 +681,6 @@ export function PapersWorkspace({
                       <span className={styles.metaDot} aria-hidden="true">
                         ·
                       </span>
-                      <span>{p.ownerName}</span>
-
-                      <span className={styles.metaDot} aria-hidden="true">
-                        ·
-                      </span>
                       <span>{visibilityText}</span>
                     </div>
 
@@ -671,6 +688,22 @@ export function PapersWorkspace({
                   </Link>
 
                   <div className={styles.paperActions}>
+                    {avatarMembers.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.collabAvatarBtn}
+                        onClick={() => setShareTarget(p)}
+                        aria-label={`查看或管理「${p.name}」协作成员`}
+                        title="查看或管理共享设置"
+                      >
+                        <AvatarGroup
+                          members={avatarMembers}
+                          max={3}
+                          size="sm"
+                          label={`${p.name} 协作成员`}
+                        />
+                      </button>
+                    )}
                     {scope === "mine" ? (
                       p.origin === "own" ? (
                         <ButtonGroup
@@ -701,6 +734,12 @@ export function PapersWorkspace({
                           menu={{
                             label: "更多操作",
                             items: [
+                              {
+                                id: "share",
+                                label: "共享设置",
+                                icon: <Share2 size={14} strokeWidth={1.75} />,
+                                onSelect: () => setShareTarget(p),
+                              },
                               {
                                 id: "copy",
                                 label: "复制为新副本",
@@ -746,6 +785,12 @@ export function PapersWorkspace({
                           menu={{
                             label: "更多操作",
                             items: [
+                              {
+                                id: "share",
+                                label: p.canWrite ? "共享设置" : "查看共享",
+                                icon: <Share2 size={14} strokeWidth={1.75} />,
+                                onSelect: () => setShareTarget(p),
+                              },
                               {
                                 id: "copy",
                                 label: "复制为新副本",
@@ -820,9 +865,19 @@ export function PapersWorkspace({
                           }
                         />
 
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`「${p.name}」共享设置`}
+                          onClick={() => setShareTarget(p)}
+                        >
+                          <Share2 size={14} strokeWidth={1.75} aria-hidden={true} />
+                        </Button>
+
                         <Tooltip
                           side="top"
-                          content="收藏：加入「我的试卷」只读引用；添加副本：复制为可编辑的个人试卷。"
+                          content="收藏：加入「我的试卷」引用；添加副本：复制为个人独立试卷。"
                         >
                           <button
                             type="button"
@@ -862,6 +917,7 @@ export function PapersWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="papers"
       mobileNavOpen={mobileNavOpen}
@@ -1149,6 +1205,18 @@ export function PapersWorkspace({
           </div>
         </div>
       </BottomSheet>
+
+      {/* 共享设置弹窗 */}
+      <ResourceShareDialog
+        open={shareTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setShareTarget(null);
+        }}
+        resourceKind="paper"
+        resourceId={shareTarget?.id ?? null}
+        resourceName={shareTarget?.name ?? ""}
+        onChanged={() => void reloadData()}
+      />
 
       {/* 删除试卷确认 Dialog */}
       <Dialog

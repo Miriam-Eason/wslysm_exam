@@ -235,19 +235,21 @@ export async function getTeacherDashboard(
       where: { createdBy: teacherId },
       select: { id: true },
     }),
-    deptId !== null
-      ? prisma.teacherSavedBank.findMany({
-          where: {
-            teacherId,
-            bank: {
-              visibility: "DEPARTMENT",
-              departmentId: deptId,
-              createdBy: { not: teacherId },
-            },
-          },
-          select: { bankId: true },
-        })
-      : Promise.resolve([]),
+    prisma.teacherSavedBank.findMany({
+      where: {
+        teacherId,
+        bank: {
+          createdBy: { not: teacherId },
+          OR: [
+            { members: { some: { teacherId } } },
+            ...(deptId !== null
+              ? [{ departmentShares: { some: { departmentId: deptId } } }]
+              : []),
+          ],
+        },
+      },
+      select: { bankId: true },
+    }),
   ]);
 
   const classStudentSets = new Map<number, Set<number>>();

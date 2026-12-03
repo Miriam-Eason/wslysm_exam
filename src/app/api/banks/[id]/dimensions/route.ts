@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
-import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import { canReadRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 type Bucket = { value: string; count: number };
 
@@ -43,9 +43,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (!canReadBank(teacher, bank)) return fail("FORBIDDEN", "无权查看该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权查看该题库");
+  const bank = access.bank;
 
   const [byUnit, byKp, byType, byDiff, total, subjectChapters] = await Promise.all([
     prisma.question.groupBy({ by: ["unit"], where: { bankId }, _count: { _all: true } }),

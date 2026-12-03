@@ -17,6 +17,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
+import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
 import { ButtonGroup } from "@/components/arc/button-group/button-group";
@@ -52,6 +54,11 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
+import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+import {
+  buildCollaboratorAvatars,
+  formatShareSummaryText,
+} from "@/components/teacher/shared/share-helpers";
 import { BankFormContent } from "./bank-form-content";
 import { ChapterPanel } from "./chapter-panel";
 import type { BankPayload, BankSummary, SubjectOption } from "./types";
@@ -63,11 +70,13 @@ const RAIL_IDLE_MS = 5000;
 export function BanksWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialData,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialData: BankPayload;
 }) {
@@ -99,9 +108,10 @@ export function BanksWorkspace({
   const [railActivityTick, setRailActivityTick] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
-  // 新建 / 编辑 / 删除状态
+  // 新建 / 编辑 / 共享 / 删除状态
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BankSummary | null>(null);
+  const [shareTarget, setShareTarget] = useState<BankSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<BankSummary | null>(null);
 
   const desktopSearchRef = useRef<HTMLInputElement>(null);
@@ -116,6 +126,7 @@ export function BanksWorkspace({
     mobileChaptersOpen ||
     mobileSearchOpen ||
     formOpen ||
+    shareTarget !== null ||
     deleteTarget !== null;
 
   function wakeRail() {
@@ -230,7 +241,7 @@ export function BanksWorkspace({
       .map((b) => ({
         id: String(b.id),
         title: b.name,
-        group: "系部共享",
+        group: "共享题库",
         meta: `${b.questionCount} 题 · ${b.subject ?? "未归类"} · ${b.ownerName}`,
         icon: <BookOpen size={16} strokeWidth={1.75} aria-hidden={true} />,
         keywords: [b.subject ?? "", b.ownerName, b.description ?? ""].filter(Boolean),
@@ -319,6 +330,15 @@ export function BanksWorkspace({
     if (!Number.isInteger(parsed) || parsed <= 0) return null;
     return data.subjects.find((s) => s.id === parsed) ?? null;
   }, [subjectFilter, data.subjects]);
+
+  const canManageSelectedChapters = useMemo(() => {
+    if (!selectedSubject) return false;
+    if (selectedSubject.isOwnDepartment !== false) return true;
+    return (
+      minePool.some((b) => b.subjectId === selectedSubject.id && b.canWrite) ||
+      data.sharedBanks.some((b) => b.subjectId === selectedSubject.id && b.canWrite)
+    );
+  }, [selectedSubject, minePool, data.sharedBanks]);
 
   function selectSubject(nextFilter: string) {
     setSubjectFilter(nextFilter);
@@ -580,7 +600,7 @@ export function BanksWorkspace({
   );
 
   const showInlineChapterPanel =
-    selectedSubject !== null && isWideDesktop && !chapterCollapsed;
+    canManageSelectedChapters && selectedSubject !== null && isWideDesktop && !chapterCollapsed;
 
   // 移动端右下角 FloatingButtonGroup
   const mobileRailItems: FloatingButtonGroupItem[] = [
@@ -605,7 +625,7 @@ export function BanksWorkspace({
         setMobileFilterOpen(true);
       },
     },
-    ...(selectedSubject
+    ...(canManageSelectedChapters && selectedSubject
       ? [
           {
             id: "chapters",
@@ -686,12 +706,20 @@ export function BanksWorkspace({
           <div className={styles.listCard} role="list" aria-label="题库列表">
             {pageItems.map((b) => {
               const showSubjectInRow = !selectedSubject && b.subject;
-              const visibilityText =
-                b.origin === "own"
-                  ? b.visibility === "DEPARTMENT"
-                    ? "系部共享"
-                    : "私有"
-                  : `引用自 ${b.ownerName}`;
+              const visibilityText = formatShareSummaryText({
+                origin: b.origin,
+                accessRole: b.accessRole,
+                ownerName: b.ownerName,
+                departmentShareNames: b.departmentShareNames,
+                memberCount: b.membersPreview.length,
+              });
+              const avatarMembers =
+                b.membersPreview.length > 0
+                  ? buildCollaboratorAvatars(
+                      { name: b.ownerName, departmentName: b.ownerDepartmentName },
+                      b.membersPreview,
+                    )
+                  : [];
 
               return (
                 <div key={`${b.origin}-${b.id}`} className={styles.bankRow} role="listitem">
@@ -733,11 +761,6 @@ export function BanksWorkspace({
                       <span className={styles.metaDot} aria-hidden="true">
                         ·
                       </span>
-                      <span>{b.ownerName}</span>
-
-                      <span className={styles.metaDot} aria-hidden="true">
-                        ·
-                      </span>
                       <span>{visibilityText}</span>
 
                       {b.allowSelfPractice && (
@@ -757,6 +780,22 @@ export function BanksWorkspace({
                   </Link>
 
                   <div className={styles.bankActions}>
+                    {avatarMembers.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.collabAvatarBtn}
+                        onClick={() => setShareTarget(b)}
+                        aria-label={`查看或管理「${b.name}」协作成员`}
+                        title="查看或管理共享设置"
+                      >
+                        <AvatarGroup
+                          members={avatarMembers}
+                          max={3}
+                          size="sm"
+                          label={`${b.name} 协作成员`}
+                        />
+                      </button>
+                    )}
                     {scope === "mine" ? (
                       b.origin === "own" ? (
                         <ButtonGroup
@@ -794,6 +833,12 @@ export function BanksWorkspace({
                             label: "更多操作",
                             items: [
                               {
+                                id: "share",
+                                label: "共享设置",
+                                icon: <Share2 size={14} strokeWidth={1.75} />,
+                                onSelect: () => setShareTarget(b),
+                              },
+                              {
                                 id: "delete",
                                 label: "删除题库",
                                 icon: <Trash2 size={14} strokeWidth={1.75} />,
@@ -822,12 +867,19 @@ export function BanksWorkspace({
                               ),
                               onSelect: () => void toggleFavorite(b),
                             },
-                            {
-                              id: "copy",
-                              label: "添加副本",
-                              icon: <Copy size={14} strokeWidth={1.75} />,
-                              onSelect: () => void copyBank(b, true),
-                            },
+                            b.canWrite
+                              ? {
+                                  id: "edit",
+                                  label: "编辑",
+                                  icon: <Pencil size={14} strokeWidth={1.75} />,
+                                  onSelect: () => openEdit(b),
+                                }
+                              : {
+                                  id: "copy",
+                                  label: "添加副本",
+                                  icon: <Copy size={14} strokeWidth={1.75} />,
+                                  onSelect: () => void copyBank(b, true),
+                                },
                             {
                               id: "preview",
                               label: "预览",
@@ -838,6 +890,22 @@ export function BanksWorkspace({
                           menu={{
                             label: "更多操作",
                             items: [
+                              {
+                                id: "share",
+                                label: b.canWrite ? "共享设置" : "查看共享",
+                                icon: <Share2 size={14} strokeWidth={1.75} />,
+                                onSelect: () => setShareTarget(b),
+                              },
+                              ...(b.canWrite
+                                ? [
+                                    {
+                                      id: "copy",
+                                      label: "添加副本",
+                                      icon: <Copy size={14} strokeWidth={1.75} />,
+                                      onSelect: () => void copyBank(b, true),
+                                    },
+                                  ]
+                                : []),
                               {
                                 id: "unsave",
                                 label: "取消收藏引用",
@@ -851,6 +919,17 @@ export function BanksWorkspace({
                       )
                     ) : (
                       <>
+                        {b.canWrite && (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => openEdit(b)}
+                          >
+                            <Pencil size={14} strokeWidth={1.75} aria-hidden={true} />
+                            <span>编辑</span>
+                          </Button>
+                        )}
                         <ActionSwap
                           size="sm"
                           value={b.isSaved ? "saved" : "unsaved"}
@@ -898,9 +977,19 @@ export function BanksWorkspace({
                           }
                         />
 
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`「${b.name}」共享设置`}
+                          onClick={() => setShareTarget(b)}
+                        >
+                          <Share2 size={14} strokeWidth={1.75} aria-hidden={true} />
+                        </Button>
+
                         <Tooltip
                           side="top"
-                          content="收藏：加入「我的题库」只读引用；添加副本：复制为可编辑的个人题库。"
+                          content="收藏：加入「我的题库」并同步用于组卷与刷题；添加副本：复制为个人独立题库。"
                         >
                           <button
                             type="button"
@@ -981,6 +1070,7 @@ export function BanksWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       mobileNavOpen={mobileNavOpen}
       onMobileNavOpenChange={setMobileNavOpen}
@@ -1044,7 +1134,7 @@ export function BanksWorkspace({
               />
             </div>
 
-            {selectedSubject && (!isWideDesktop || chapterCollapsed) && (
+            {canManageSelectedChapters && selectedSubject && (!isWideDesktop || chapterCollapsed) && (
               <Button
                 type="button"
                 variant="secondary"
@@ -1300,9 +1390,9 @@ export function BanksWorkspace({
         </div>
       </BottomSheet>
 
-      {/* 移动端：课程章节 BottomSheet（仅选中具体科目时可打开） */}
+      {/* 移动端：课程章节 BottomSheet（仅选中可管理科目时可打开） */}
       <BottomSheet
-        open={mobileChaptersOpen && selectedSubject !== null}
+        open={mobileChaptersOpen && canManageSelectedChapters && selectedSubject !== null}
         onOpenChange={setMobileChaptersOpen}
         title={selectedSubject ? `${selectedSubject.name} · 课程章节` : "课程章节"}
         detents={[0.68, 0.94]}
@@ -1352,6 +1442,18 @@ export function BanksWorkspace({
           </BottomSheet>
         );
       })()}
+
+      {/* 共享设置弹窗 */}
+      <ResourceShareDialog
+        open={shareTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setShareTarget(null);
+        }}
+        resourceKind="bank"
+        resourceId={shareTarget?.id ?? null}
+        resourceName={shareTarget?.name ?? ""}
+        onChanged={() => void reloadData()}
+      />
 
       {/* 删除题库确认 Dialog（内置 Arc ConfirmMorph） */}
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>

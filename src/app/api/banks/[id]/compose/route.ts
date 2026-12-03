@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import { canReadRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 import { composePreviewSchema, selectQuestions } from "@/lib/exam-compose";
 import type { QType, Diff } from "@/lib/question";
 
@@ -11,13 +12,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
+
   const { id } = await params;
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权访问该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权访问该题库");
 
   const body = await req.json().catch(() => null);
   const parsed = composePreviewSchema.safeParse(body);

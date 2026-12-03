@@ -1,4 +1,4 @@
-// 题库内题目批量治理（仅所有者：批量改单元/知识点/难度、批量删题）
+// 题库内题目批量治理（归属者或管理者：批量改单元/知识点/难度、批量删题）
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -6,6 +6,7 @@ import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { DIFFICULTIES } from "@/lib/question";
 import { resolveChapterForBank } from "@/lib/course-chapters";
+import { canWriteRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 const batchSchema = z.discriminatedUnion("action", [
   z.object({
@@ -25,12 +26,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
+
   const bankId = Number((await params).id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "仅题库创建者可执行批量操作");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "仅归属者或管理者可执行批量操作");
+  const bank = access.bank;
 
   const body = await req.json().catch(() => null);
   const parsed = batchSchema.safeParse(body);

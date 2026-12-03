@@ -77,6 +77,7 @@ type StepIndex = 0 | 1 | 2 | 3;
 export function NewExamWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   banks,
   papers,
@@ -86,6 +87,7 @@ export function NewExamWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   banks: ComposerBankOption[];
   papers: WizardPaperOption[];
@@ -137,9 +139,6 @@ export function NewExamWorkspace({
   });
   const [saveAsPaper, setSaveAsPaper] = useState(false);
   const [savePaperName, setSavePaperName] = useState("");
-  const [savePaperVisibility, setSavePaperVisibility] = useState<"DEPARTMENT" | "PRIVATE">(
-    "DEPARTMENT",
-  );
 
   // Step 2: 参与班级
   const [classIds, setClassIds] = useState<number[]>([]);
@@ -386,7 +385,6 @@ export function NewExamWorkspace({
           payload.saveAsPaper = {
             enabled: true,
             paperName: savePaperName.trim() || `${name.trim()} · 标准试卷`,
-            visibility: savePaperVisibility,
           };
         }
       }
@@ -1018,19 +1016,6 @@ export function NewExamWorkspace({
                   maxLength={100}
                   disabled={submitBusy}
                 />
-                <div className={`${styles.fieldBlock} ${styles.segmentedWrap}`}>
-                  <span className={styles.subFieldLabel}>试卷库可见范围</span>
-                  <SegmentedControl
-                    label="试卷库可见范围"
-                    fullWidth
-                    value={savePaperVisibility}
-                    onValueChange={(v) => setSavePaperVisibility(v as "DEPARTMENT" | "PRIVATE")}
-                    options={[
-                      { value: "DEPARTMENT", label: "系部共享" },
-                      { value: "PRIVATE", label: "仅自己私有" },
-                    ]}
-                  />
-                </div>
               </div>
             )}
           </div>
@@ -1220,9 +1205,7 @@ export function NewExamWorkspace({
                   {composer.typeCountsInPreview
                     .map((item) => `${QUESTION_TYPE_LABELS[item.type]} ${item.count} 题`)
                     .join(" · ")}
-                  {saveAsPaper
-                    ? ` · 同步保存为${savePaperVisibility === "DEPARTMENT" ? "系部共享" : "私有"}标准试卷`
-                    : ""}
+                  {saveAsPaper ? " · 同步保存为私有标准试卷（可在试卷库调整共享）" : ""}
                 </dd>
               </div>
             )}
@@ -1303,6 +1286,7 @@ export function NewExamWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="exams"
       mobileNavOpen={mobileNavOpen}

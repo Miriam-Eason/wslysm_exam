@@ -78,6 +78,7 @@ export function MobileUserMenuButton() {
 export type TeacherShellProps = {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   activeNav?: TeacherNavKey;
   mobileNavOpen: boolean;
@@ -92,6 +93,7 @@ export type TeacherShellProps = {
 export function TeacherShell({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   activeNav = "banks",
   mobileNavOpen,
@@ -186,9 +188,11 @@ export function TeacherShell({
     },
   ];
 
+  const identitySubtitle = `@${userUsername} · ${userDepartmentName?.trim() || "未分配系部"}`;
+
   const userPayload: UserMenuUser = {
     name: userName,
-    email: `@${userUsername}`,
+    email: identitySubtitle,
     plan: isAdmin ? "管理员" : "教师",
   };
 
@@ -227,6 +231,7 @@ export function TeacherShell({
             <UserMenu
               user={userPayload}
               showName
+              triggerSubtitle={identitySubtitle}
               align="start"
               showTheme
               theme={themePreference}

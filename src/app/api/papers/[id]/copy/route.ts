@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { canReadPaper, getTeacherContext } from "@/lib/teacher-access";
+import { canReadRole, getPaperAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
@@ -16,6 +16,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const paperId = Number((await params).id);
   if (!Number.isInteger(paperId) || paperId <= 0) return fail("VALIDATION", "无效的试卷 ID");
 
+  const access = await getPaperAccessRole(prisma, teacher, paperId);
+  if (!access) return fail("NOT_FOUND", "试卷不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权复制该试卷");
+
   const source = await prisma.paper.findUnique({
     where: { id: paperId },
     include: {
@@ -24,7 +28,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     },
   });
   if (!source || source.deletedAt) return fail("NOT_FOUND", "试卷不存在");
-  if (!canReadPaper(teacher, source)) return fail("FORBIDDEN", "无权复制该试卷");
 
   const copied = await prisma.$transaction(async (tx) => {
     const newPaper = await tx.paper.create({
@@ -34,7 +37,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         departmentId: teacher.departmentId,
         subjectId: source.departmentId === teacher.departmentId ? source.subjectId : null,
         createdBy: teacher.id,
-        visibility: "PRIVATE",
         blueprint:
           source.blueprint !== null ? (source.blueprint as Prisma.InputJsonValue) : Prisma.DbNull,
         copiedFromId: source.id,
@@ -63,5 +65,5 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
     return newPaper;
   });
 
-  return ok({ id: copied.id, name: copied.name, visibility: copied.visibility }, { status: 201 });
+  return ok({ id: copied.id, name: copied.name }, { status: 201 });
 }

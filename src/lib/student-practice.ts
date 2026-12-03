@@ -231,7 +231,7 @@ async function getStudentClassTeachers(studentId: number) {
 
 /**
  * 聚合学生可见且开启了“自主刷题”的题库：
- * 路径 = Student -> Enrollment -> Class -> ClassTeacher -> (自有 ∪ 已收藏系部共享) 且 allowSelfPractice = true
+ * 路径 = Student -> Enrollment -> Class -> ClassTeacher -> (自有 ∪ 已收藏且仍有读权限的共享题库) 且 allowSelfPractice = true
  */
 export async function getStudentPracticeBanks(
   studentId: number,
@@ -245,9 +245,15 @@ export async function getStudentPracticeBanks(
     name: true,
     subjectId: true,
     departmentId: true,
-    visibility: true,
     subjectRef: { select: { id: true, name: true, color: true } },
     teacher: { select: { name: true } },
+    members: {
+      where: { teacherId: { in: teacherIds } },
+      select: { teacherId: true },
+    },
+    departmentShares: {
+      select: { departmentId: true },
+    },
     _count: { select: { questions: true } },
   } as const;
 
@@ -267,7 +273,6 @@ export async function getStudentPracticeBanks(
         teacherId: { in: teacherIds },
         bank: {
           allowSelfPractice: true,
-          visibility: "DEPARTMENT",
           ...subjectWhere,
         },
       },
@@ -305,12 +310,12 @@ export async function getStudentPracticeBanks(
   }
   for (const row of savedRows) {
     const t = teacherMap.get(row.teacherId);
-    if (
-      t &&
+    const isDirectMember = row.bank.members.some((m) => m.teacherId === row.teacherId);
+    const isDeptShared =
+      t !== undefined &&
       t.departmentId !== null &&
-      row.bank.departmentId !== null &&
-      t.departmentId === row.bank.departmentId
-    ) {
+      row.bank.departmentShares.some((ds) => ds.departmentId === t.departmentId);
+    if (isDirectMember || isDeptShared) {
       pushBank(row.bank);
     }
   }
@@ -336,8 +341,13 @@ export async function canStudentPracticeBank(
       id: true,
       subjectId: true,
       createdBy: true,
-      departmentId: true,
-      visibility: true,
+      members: {
+        where: { teacherId: { in: teacherIds } },
+        select: { teacherId: true },
+      },
+      departmentShares: {
+        select: { departmentId: true },
+      },
     },
   });
   if (!bank) return null;
@@ -346,20 +356,24 @@ export async function canStudentPracticeBank(
     return { id: bank.id, subjectId: bank.subjectId };
   }
 
-  if (bank.visibility === "DEPARTMENT" && bank.departmentId !== null) {
-    const matchingTeacherIds = teacherIds.filter(
-      (tid) => teacherMap.get(tid)?.departmentId === bank.departmentId,
-    );
-    if (matchingTeacherIds.length === 0) return null;
-    const saved = await prisma.teacherSavedBank.findFirst({
-      where: {
-        bankId: bank.id,
-        teacherId: { in: matchingTeacherIds },
-      },
-      select: { teacherId: true },
-    });
-    if (saved) return { id: bank.id, subjectId: bank.subjectId };
-  }
+  const memberTeacherIds = new Set(bank.members.map((m) => m.teacherId));
+  const sharedDeptIds = new Set(bank.departmentShares.map((d) => d.departmentId));
+  const eligibleTeacherIds = teacherIds.filter((tid) => {
+    if (memberTeacherIds.has(tid)) return true;
+    const deptId = teacherMap.get(tid)?.departmentId ?? null;
+    return deptId !== null && sharedDeptIds.has(deptId);
+  });
+
+  if (eligibleTeacherIds.length === 0) return null;
+
+  const saved = await prisma.teacherSavedBank.findFirst({
+    where: {
+      bankId: bank.id,
+      teacherId: { in: eligibleTeacherIds },
+    },
+    select: { teacherId: true },
+  });
+  if (saved) return { id: bank.id, subjectId: bank.subjectId };
 
   return null;
 }

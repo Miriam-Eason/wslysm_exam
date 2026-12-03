@@ -1,8 +1,13 @@
+import type { SharePreviewMember } from "@/components/teacher/shared/share-helpers";
+
 export type SubjectOption = {
   id: number;
   name: string;
   color: string;
+  isOwnDepartment?: boolean;
 };
+
+export type ResourceAccessRoleClient = "OWNER" | "MANAGER" | "VIEWER" | "DEPARTMENT";
 
 export type BankSummary = {
   id: number;
@@ -11,13 +16,18 @@ export type BankSummary = {
   subjectId: number | null;
   subject: string | null;
   subjectColor: string | null;
-  visibility: "PRIVATE" | "DEPARTMENT";
   allowSelfPractice: boolean;
   isPinned: boolean;
   isSaved: boolean;
   origin: "own" | "saved" | "shared";
+  accessRole: ResourceAccessRoleClient;
+  canWrite: boolean;
+  canChangeSubject: boolean;
   ownerId: number;
   ownerName: string;
+  ownerDepartmentName: string | null;
+  membersPreview: SharePreviewMember[];
+  departmentShareNames: string[];
   copiedFromId: number | null;
   copiedFromTeacherName: string | null;
   questionCount: number;

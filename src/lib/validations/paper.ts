@@ -12,7 +12,6 @@ export const createPaperSchema = z.object({
   description: z.string().trim().max(500).nullable().optional(),
   subjectId: z.number().int().positive().nullable().optional(),
   subjectName: z.string().trim().max(60).nullable().optional(),
-  visibility: z.enum(["PRIVATE", "DEPARTMENT"]).default("DEPARTMENT"),
   questions: z.array(paperQuestionInputSchema).min(1, "试卷至少包含 1 道题目").max(2000),
   blueprint: z
     .object({
@@ -29,7 +28,6 @@ export const updatePaperSchema = z.object({
   description: z.string().trim().max(500).nullable().optional(),
   subjectId: z.number().int().positive().nullable().optional(),
   subjectName: z.string().trim().max(60).nullable().optional(),
-  visibility: z.enum(["PRIVATE", "DEPARTMENT"]).optional(),
   // 更新题目编排：可保留既有 PaperQuestion（传 id）或从 Question 追加/替换（传 questionId）
   questions: z
     .array(

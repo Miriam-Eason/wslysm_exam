@@ -45,12 +45,14 @@ const RAIL_IDLE_MS = 5000;
 export function ClassesWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialMyClasses,
   initialSchoolClasses,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialMyClasses: MyClassSummary[];
   initialSchoolClasses: SchoolClassSummary[];
@@ -513,6 +515,7 @@ export function ClassesWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="classes"
       mobileNavOpen={mobileNavOpen}

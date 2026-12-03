@@ -8,7 +8,8 @@ import { createExamSchema } from "@/lib/validations/exam";
 import { dedupeCandidatesAcrossBanks } from "@/lib/exam-compose";
 import { loadReadableBanksQuestions } from "@/lib/compose-server";
 import {
-  canReadPaper,
+  canReadRole,
+  getPaperAccessRole,
   getTeacherContext,
   resolveOrCreateSubject,
   subjectColorForName,
@@ -182,12 +183,15 @@ export async function POST(req: NextRequest) {
   let effectiveBlueprint: Prisma.InputJsonValue | typeof Prisma.DbNull = Prisma.DbNull;
 
   if (mode === "PAPER") {
+    const paperAccess = await getPaperAccessRole(prisma, teacher, paperId!);
+    if (!paperAccess) return fail("NOT_FOUND", "标准试卷不存在");
+    if (!canReadRole(paperAccess.role)) return fail("FORBIDDEN", "无权使用该试卷");
+
     const paper = await prisma.paper.findUnique({
       where: { id: paperId! },
       include: { questions: { orderBy: { order: "asc" } } },
     });
     if (!paper || paper.deletedAt) return fail("NOT_FOUND", "标准试卷不存在");
-    if (!canReadPaper(teacher, paper)) return fail("FORBIDDEN", "无权使用该试卷");
     if (paper.questions.length === 0) return fail("VALIDATION", "该试卷没有题目，无法发布");
 
     effectivePaperId = paper.id;
@@ -293,7 +297,6 @@ export async function POST(req: NextRequest) {
           departmentId: teacher.departmentId,
           subjectId: resolvedSubjectId,
           createdBy: teacher.id,
-          visibility: saveAsPaper.visibility ?? "DEPARTMENT",
           blueprint: effectiveBlueprint,
         },
       });

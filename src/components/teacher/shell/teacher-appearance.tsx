@@ -1,14 +1,20 @@
 "use client";
 
-import { createContext, useContext, useEffect, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { useServerInsertedHTML } from "next/navigation";
 import { ArcProvider, type ArcLinkProps } from "@/components/arc/lib/arc-provider";
 import type { ThemePreference } from "@/components/arc/user-menu/user-menu";
 import { ToastStack, ToastStackProvider } from "@/components/arc/toast-stack/toast-stack";
 
 export const TEACHER_THEME_STORAGE_KEY = "teacher-theme-preference";
 const THEME_CHANGE_EVENT = "teacher-theme-change";
+
+// 首屏同步写入 <html> 外观属性，避免暗色/跟随系统模式下刷新产生白屏闪烁
+const TEACHER_THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(
+  TEACHER_THEME_STORAGE_KEY,
+)};var p=window.localStorage.getItem(k);var pref=(p==="light"||p==="dark"||p==="system")?p:"system";var dark=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var resolved=pref==="system"?(dark?"dark":"light"):pref;var r=document.documentElement;r.setAttribute("data-theme",resolved);r.setAttribute("data-accent","blue");r.setAttribute("data-arc-radius","refined");}catch(e){}})();`;
 
 function NextArcLink({ href, ...rest }: ArcLinkProps) {
   return <Link href={href} {...rest} />;
@@ -61,6 +67,20 @@ export function useTeacherAppearance() {
 }
 
 export function TeacherAppearanceProvider({ children }: { children: ReactNode }) {
+  const hasInsertedThemeScriptRef = useRef(false);
+
+  // 仅在 SSR HTML 流中注入一次首屏主题脚本；客户端为 no-op，不会在 React 客户端树中渲染 <script>
+  useServerInsertedHTML(() => {
+    if (hasInsertedThemeScriptRef.current) return null;
+    hasInsertedThemeScriptRef.current = true;
+    return (
+      <script
+        id="teacher-theme-init"
+        dangerouslySetInnerHTML={{ __html: TEACHER_THEME_INIT_SCRIPT }}
+      />
+    );
+  });
+
   const themePreference = useSyncExternalStore(
     subscribeThemePreference,
     getThemeSnapshot,

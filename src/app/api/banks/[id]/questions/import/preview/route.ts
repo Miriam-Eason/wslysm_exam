@@ -6,15 +6,19 @@ import { analyzeQuestionImportBatch } from "@/lib/import/question-import";
 import { readImportRequest } from "@/lib/import/question-import-request";
 import { InvalidQuestionIdentityError, loadQuestionIdentities } from "@/lib/question-duplicates";
 import { naturalChapterCompare, normalizeChapterName } from "@/lib/course-chapters";
+import { canWriteRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
   const bankId = Number((await params).id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true, subjectId: true } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权操作该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "无权操作该题库");
+  const bank = access.bank;
   const request = await readImportRequest(req);
   if ("error" in request) return fail("VALIDATION", request.error);
   try {

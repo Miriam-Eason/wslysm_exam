@@ -101,7 +101,19 @@
 .mobileHeaderRight {
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   flex: none;
+}
+
+.collabClusterBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @media (min-width: 861px) {

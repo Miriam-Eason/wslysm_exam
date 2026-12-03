@@ -95,11 +95,13 @@ function formatDeadlineHint(
 export function DashboardWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialData,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialData: TeacherDashboardData;
 }) {
@@ -571,6 +573,7 @@ export function DashboardWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="dashboard"
       mobileNavOpen={mobileNavOpen}

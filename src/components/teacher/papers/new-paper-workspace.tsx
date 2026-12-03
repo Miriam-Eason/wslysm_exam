@@ -23,10 +23,7 @@ import {
   ComposePreviewPanel,
   ComposeRulesPanel,
 } from "@/components/teacher/shared/cross-bank-panels";
-import {
-  FieldLabelWithTooltip,
-  SubjectComboboxField,
-} from "@/components/teacher/shared/subject-combobox-field";
+import { SubjectComboboxField } from "@/components/teacher/shared/subject-combobox-field";
 import type { ComposerBankOption } from "@/components/teacher/shared/types";
 import { useCrossBankComposer } from "@/components/teacher/shared/use-cross-bank-composer";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
@@ -37,12 +34,14 @@ export type { ComposerBankOption } from "@/components/teacher/shared/types";
 export function NewPaperWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   banks,
   subjects,
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   banks: ComposerBankOption[];
   subjects: SubjectOption[];
@@ -60,7 +59,6 @@ export function NewPaperWorkspace({
   const [description, setDescription] = useState("");
   const [subjectId, setSubjectId] = useState<number | null>(null);
   const [subjectName, setSubjectName] = useState("");
-  const [visibility, setVisibility] = useState<"DEPARTMENT" | "PRIVATE">("DEPARTMENT");
 
   // 2. 跨库组卷共享状态与方法
   const composer = useCrossBankComposer({
@@ -176,7 +174,6 @@ export function NewPaperWorkspace({
           description: description.trim() || null,
           subjectId,
           subjectName: subjectName.trim() || null,
-          visibility,
           questions: composer.previewItems.map((it) => ({
             questionId: it.questionId,
             score: it.score,
@@ -213,8 +210,8 @@ export function NewPaperWorkspace({
       id: "info",
       label: "试卷信息",
       description: name.trim()
-        ? `${name.trim()} · ${subjectName.trim() || "未归类"} · ${visibility === "DEPARTMENT" ? "系部共享" : "私有"}`
-        : "填写名称、科目与共享范围",
+        ? `${name.trim()} · ${subjectName.trim() || "未归类"}`
+        : "填写名称与所属科目",
       error: stepErrors[0],
     },
     {
@@ -289,23 +286,6 @@ export function NewPaperWorkspace({
           maxLength={500}
           disabled={saveBusy}
         />
-
-        <div className={`${styles.fieldBlock} ${styles.segmentedWrap}`}>
-          <FieldLabelWithTooltip
-            label="系部共享可见性"
-            tip="共享后，同系部教师可只读引用或复制本试卷；私有仅自己可见。"
-          />
-          <SegmentedControl
-            label="系部共享可见性"
-            fullWidth
-            value={visibility}
-            onValueChange={(v) => setVisibility(v as "DEPARTMENT" | "PRIVATE")}
-            options={[
-              { value: "DEPARTMENT", label: "系部共享" },
-              { value: "PRIVATE", label: "仅自己私有" },
-            ]}
-          />
-        </div>
       </div>
     </div>
   );
@@ -345,6 +325,7 @@ export function NewPaperWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="papers"
       mobileNavOpen={false}

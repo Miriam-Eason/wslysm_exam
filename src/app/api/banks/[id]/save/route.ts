@@ -1,9 +1,9 @@
-// 收藏 / 取消收藏同系部共享题库
+// 收藏 / 取消收藏共享题库
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import { canReadRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 function parseId(idParam: string): number | null {
   const id = Number(idParam);
@@ -20,13 +20,13 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const bankId = parseId((await params).id);
   if (!bankId) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy === teacher.id) {
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (access.bank.createdBy === teacher.id) {
     return fail("VALIDATION", "自己的题库无需收藏");
   }
-  if (!canReadBank(teacher, bank)) {
-    return fail("FORBIDDEN", "仅可收藏本系部共享题库");
+  if (!canReadRole(access.role)) {
+    return fail("FORBIDDEN", "无权收藏该题库");
   }
 
   await prisma.teacherSavedBank.upsert({

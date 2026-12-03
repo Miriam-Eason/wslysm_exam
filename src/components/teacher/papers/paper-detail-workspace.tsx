@@ -8,11 +8,11 @@ import {
   BookmarkCheck,
   Copy,
   GripVertical,
-  Info,
   Plus,
   RefreshCw,
   Save,
   Send,
+  Share2,
   SlidersHorizontal,
   Trash2,
 } from "lucide-react";
@@ -25,6 +25,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
+import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { Badge } from "@/components/arc/badge/badge";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
@@ -40,12 +41,15 @@ import { IconMorph } from "@/components/arc/icon-morph/icon-morph";
 import { Input } from "@/components/arc/input/input";
 import { NumberField } from "@/components/arc/number-field/number-field";
 import { ScrollArea } from "@/components/arc/scroll-area/scroll-area";
-import SegmentedControl from "@/components/arc/segmented-control/segmented-control";
 import { Textarea } from "@/components/arc/textarea/textarea";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
-import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
+import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+import {
+  buildCollaboratorAvatars,
+  formatShareSummaryText,
+} from "@/components/teacher/shared/share-helpers";
 import type { SubjectOption } from "@/components/teacher/banks/types";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
@@ -188,6 +192,7 @@ function EditableQuestionRow({
 export function PaperDetailWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialPaper,
   subjects,
@@ -195,6 +200,7 @@ export function PaperDetailWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialPaper: PaperDetailData;
   subjects: SubjectOption[];
@@ -209,7 +215,6 @@ export function PaperDetailWorkspace({
   const [description, setDescription] = useState(initialPaper.description ?? "");
   const [subjectId, setSubjectId] = useState<number | null>(initialPaper.subjectId);
   const [subjectName, setSubjectName] = useState(initialPaper.subject ?? "");
-  const [visibility, setVisibility] = useState<"PRIVATE" | "DEPARTMENT">(initialPaper.visibility);
   const [questions, setQuestions] = useState<PaperDetailQuestionItem[]>(initialPaper.questions);
   const [saved, setSaved] = useState(initialPaper.isSaved);
   const [dirty, setDirty] = useState(false);
@@ -219,6 +224,7 @@ export function PaperDetailWorkspace({
   const [replacingKey, setReplacingKey] = useState<string | null>(null);
   const [appendOpen, setAppendOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -230,7 +236,7 @@ export function PaperDetailWorkspace({
   const mobileScrollRef = useRef<HTMLDivElement>(null);
   const lastScrollTopRef = useRef(0);
 
-  const anyMobileOverlayOpen = mobileNavOpen || appendOpen || settingsOpen;
+  const anyMobileOverlayOpen = mobileNavOpen || appendOpen || settingsOpen || shareOpen;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -439,20 +445,23 @@ export function PaperDetailWorkspace({
     }
     setSaving(true);
     try {
+      const payload: Record<string, unknown> = {
+        name: name.trim(),
+        description: description.trim() || null,
+        questions: questions.map((q) => ({
+          ...(q.id ? { id: q.id } : { questionId: q.questionId! }),
+          score: q.score,
+        })),
+      };
+      if (initialPaper.canChangeSubject) {
+        payload.subjectId = subjectId;
+        payload.subjectName = subjectName.trim() || null;
+      }
+
       const res = await fetch(`/api/papers/${initialPaper.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description.trim() || null,
-          subjectId,
-          subjectName: subjectName.trim() || null,
-          visibility,
-          questions: questions.map((q) => ({
-            ...(q.id ? { id: q.id } : { questionId: q.questionId! }),
-            score: q.score,
-          })),
-        }),
+        body: JSON.stringify(payload),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -536,6 +545,19 @@ export function PaperDetailWorkspace({
     [subjects],
   );
 
+  const shareSummaryText = formatShareSummaryText({
+    origin: initialPaper.isOwner ? "own" : "shared",
+    accessRole: initialPaper.accessRole,
+    ownerName: initialPaper.ownerName,
+    departmentShareNames: initialPaper.departmentShareNames,
+    memberCount: initialPaper.membersPreview.length,
+  });
+
+  const collaboratorAvatars = buildCollaboratorAvatars(
+    { name: initialPaper.ownerName, departmentName: initialPaper.ownerDepartmentName },
+    initialPaper.membersPreview,
+  );
+
   const settingsPanelBody = (
     <div className={styles.panelSection}>
       <div className={styles.panelSection}>
@@ -553,7 +575,7 @@ export function PaperDetailWorkspace({
         <p className={styles.panelNote}>修改本试卷仅影响新发布考试，不影响历史已发布考试快照。</p>
       </div>
 
-      {initialPaper.isOwner ? (
+      {initialPaper.canWrite ? (
         <div className={styles.panelSection}>
           <p className={styles.panelHeading}>试卷属性</p>
 
@@ -567,23 +589,32 @@ export function PaperDetailWorkspace({
             maxLength={80}
           />
 
-          <Combobox
-            label="所属科目"
-            placeholder="搜索或选择科目..."
-            options={subjectOptions}
-            value={subjectId !== null ? String(subjectId) : "__none__"}
-            onValueChange={(val) => {
-              if (!val || val === "__none__") {
-                setSubjectId(null);
-                setSubjectName("");
-              } else {
-                const found = subjects.find((s) => String(s.id) === val);
-                setSubjectId(found ? found.id : null);
-                setSubjectName(found ? found.name : "");
-              }
-              setDirty(true);
-            }}
-          />
+          {initialPaper.canChangeSubject ? (
+            <Combobox
+              label="所属科目"
+              placeholder="搜索或选择科目..."
+              options={subjectOptions}
+              value={subjectId !== null ? String(subjectId) : "__none__"}
+              onValueChange={(val) => {
+                if (!val || val === "__none__") {
+                  setSubjectId(null);
+                  setSubjectName("");
+                } else {
+                  const found = subjects.find((s) => String(s.id) === val);
+                  setSubjectId(found ? found.id : null);
+                  setSubjectName(found ? found.name : "");
+                }
+                setDirty(true);
+              }}
+            />
+          ) : (
+            <div className={styles.readonlyRow}>
+              <span className={styles.readonlyLabel}>所属科目</span>
+              <span className={styles.readonlyValue}>
+                {subjectName || "未归类"}（外系部不可修改）
+              </span>
+            </div>
+          )}
 
           <Textarea
             label="说明（可选）"
@@ -595,35 +626,6 @@ export function PaperDetailWorkspace({
             }}
             placeholder="补充试卷用途或命题备注"
           />
-
-          <div className={styles.segmentedWrap}>
-            <div className={styles.labelWithTip}>
-              <span className={styles.fieldLabel}>共享可见性</span>
-              <Tooltip content="系部共享：同系部教师可只读查看并引用或复制；私有：仅自己可见。">
-                <button
-                  type="button"
-                  className={styles.helpIconBtn}
-                  aria-label="共享可见性说明"
-                >
-                  <Info size={14} strokeWidth={1.75} aria-hidden={true} />
-                </button>
-              </Tooltip>
-            </div>
-            <SegmentedControl
-              label="共享可见性"
-              fullWidth
-              className={styles.visibilitySegmented}
-              value={visibility}
-              onValueChange={(next) => {
-                setVisibility(next as "PRIVATE" | "DEPARTMENT");
-                setDirty(true);
-              }}
-              options={[
-                { value: "DEPARTMENT", label: "系部共享" },
-                { value: "PRIVATE", label: "仅自己私有" },
-              ]}
-            />
-          </div>
         </div>
       ) : (
         <div className={styles.panelSection}>
@@ -646,10 +648,8 @@ export function PaperDetailWorkspace({
             </span>
           </div>
           <div className={styles.readonlyRow}>
-            <span className={styles.readonlyLabel}>可见性</span>
-            <span className={styles.readonlyValue}>
-              {visibility === "DEPARTMENT" ? "系部共享（只读）" : "私有"}
-            </span>
+            <span className={styles.readonlyLabel}>共享范围</span>
+            <span className={styles.readonlyValue}>{shareSummaryText}</span>
           </div>
           {description && <p className={styles.panelNote}>{description}</p>}
         </div>
@@ -686,7 +686,7 @@ export function PaperDetailWorkspace({
         setSettingsOpen(true);
       },
     },
-    ...(initialPaper.isOwner
+    ...(initialPaper.canWrite
       ? [
           {
             id: "append",
@@ -728,7 +728,7 @@ export function PaperDetailWorkspace({
         <section className={styles.sectionCard} aria-label="试卷题目编排">
           <div className={styles.sectionHead}>
             <h2 className={styles.sectionTitle}>题目编排</h2>
-            {initialPaper.isOwner && (
+            {initialPaper.canWrite && (
               <Button
                 type="button"
                 variant="secondary"
@@ -742,7 +742,7 @@ export function PaperDetailWorkspace({
             )}
           </div>
 
-          {initialPaper.isOwner ? (
+          {initialPaper.canWrite ? (
             <Reorder.Group
               axis="y"
               values={questions}
@@ -797,6 +797,7 @@ export function PaperDetailWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="papers"
       mobileNavOpen={mobileNavOpen}
@@ -815,6 +816,15 @@ export function PaperDetailWorkspace({
               ]}
             />
             <div className={styles.mobileHeaderRight}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="共享设置"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} strokeWidth={1.75} aria-hidden={true} />
+              </Button>
               <MobileUserMenuButton />
             </div>
           </div>
@@ -841,14 +851,10 @@ export function PaperDetailWorkspace({
                 <span>
                   已发布 <span className={styles.metaNum}>{initialPaper.publishedCount}</span> 场考试
                 </span>
-                {!initialPaper.isOwner && (
-                  <>
-                    <span className={styles.metaDot} aria-hidden="true">
-                      ·
-                    </span>
-                    <span>来自 {initialPaper.ownerName}（只读）</span>
-                  </>
-                )}
+                <span className={styles.metaDot} aria-hidden="true">
+                  ·
+                </span>
+                <span>{shareSummaryText}</span>
                 {dirty && (
                   <>
                     <span className={styles.metaDot} aria-hidden="true">
@@ -861,6 +867,31 @@ export function PaperDetailWorkspace({
             </div>
 
             <div className={styles.desktopActions}>
+              <button
+                type="button"
+                className={styles.collabClusterBtn}
+                onClick={() => setShareOpen(true)}
+                aria-label="查看或管理协作成员"
+                title="查看或管理共享设置"
+              >
+                <AvatarGroup
+                  members={collaboratorAvatars}
+                  max={4}
+                  size="sm"
+                  label="试卷协作成员"
+                />
+              </button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={14} strokeWidth={1.75} aria-hidden={true} />
+                <span>共享</span>
+              </Button>
+
               <span className={styles.settingsTriggerNarrow}>
                 <Button
                   type="button"
@@ -884,7 +915,7 @@ export function PaperDetailWorkspace({
                     disabled: copying,
                     onSelect: () => void copyPaper(),
                   },
-                  ...(!initialPaper.isOwner
+                  ...(!initialPaper.canWrite
                     ? []
                     : [
                         {
@@ -922,7 +953,7 @@ export function PaperDetailWorkspace({
                 />
               )}
 
-              {initialPaper.isOwner ? (
+              {initialPaper.canWrite ? (
                 <Button
                   type="button"
                   variant="primary"
@@ -1113,6 +1144,21 @@ export function PaperDetailWorkspace({
           />
         </BottomSheet>
       )}
+      {/* 共享设置弹窗 */}
+      <ResourceShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        resourceKind="paper"
+        resourceId={initialPaper.id}
+        resourceName={name || initialPaper.name}
+        onChanged={({ left }) => {
+          if (left) {
+            router.push(teacherRoutes.papers());
+          } else {
+            router.refresh();
+          }
+        }}
+      />
     </TeacherShell>
   );
 }

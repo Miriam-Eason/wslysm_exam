@@ -107,18 +107,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           where: { subjectId: id },
           data: { departmentId: targetDeptId },
         }),
-        tx.teacherSavedBank.deleteMany({
-          where: {
-            bank: { subjectId: id },
-            teacher: { OR: [{ departmentId: null }, { departmentId: { not: targetDeptId } }] },
-          },
-        }),
-        tx.teacherSavedPaper.deleteMany({
-          where: {
-            paper: { subjectId: id },
-            teacher: { OR: [{ departmentId: null }, { departmentId: { not: targetDeptId } }] },
-          },
-        }),
       ]);
 
       return {

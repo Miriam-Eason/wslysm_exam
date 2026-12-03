@@ -1,5 +1,6 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
+import { getTeacherShellMeta } from "@/lib/teacher-access";
 import { ClassesWorkspace } from "@/components/teacher/classes/classes-workspace";
 import type { MyClassSummary, SchoolClassSummary } from "@/components/teacher/classes/types";
 
@@ -28,10 +29,7 @@ export default async function TeacherClassesPage() {
         teachers: { where: { teacherId }, select: { teacherId: true } },
       },
     }),
-    prisma.teacher.findUnique({
-      where: { id: teacherId },
-      select: { name: true, username: true, isAdmin: true },
-    }),
+    getTeacherShellMeta(teacherId),
   ]);
 
   const myClasses: MyClassSummary[] = myRows.map((c) => ({
@@ -54,6 +52,7 @@ export default async function TeacherClassesPage() {
     <ClassesWorkspace
       userName={teacherMeta?.name ?? session.user.name ?? "教师"}
       userUsername={teacherMeta?.username ?? "teacher"}
+      userDepartmentName={teacherMeta?.departmentName ?? null}
       isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
       initialMyClasses={myClasses}
       initialSchoolClasses={schoolClasses}

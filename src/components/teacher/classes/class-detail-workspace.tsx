@@ -61,6 +61,7 @@ type StudentRowRecord = ClassStudentItem & {
 export function ClassDetailWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   classMeta,
   students,
@@ -68,6 +69,7 @@ export function ClassDetailWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   classMeta: ClassDetailMeta;
   students: ClassStudentItem[];
@@ -500,6 +502,7 @@ export function ClassDetailWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="classes"
       mobileNavOpen={mobileNavOpen}

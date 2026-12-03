@@ -7,26 +7,37 @@ import { requireApiRole } from "@/lib/auth-guard";
 import { questionInputSchema } from "@/lib/validations/question";
 import { buildQuestionData } from "@/lib/question-data";
 import { resolveChapterForBank } from "@/lib/course-chapters";
+import {
+  canWriteRole,
+  getBankAccessRole,
+  getTeacherContext,
+  type TeacherContext,
+} from "@/lib/teacher-access";
 import { classifyQuestionDuplicate, InvalidQuestionIdentityError, loadBankQuestionIdentityGroups, lockQuestionBank, QuestionBankNotFoundError } from "@/lib/question-duplicates";
 
-// 校验题目存在且其题库归属当前教师
-async function ownQuestionOr(idParam: string, teacherId: number) {
+// 校验题目存在且当前教师对其所属题库具备写权限（归属者或管理者）
+async function writableQuestionOr(idParam: string, teacher: TeacherContext) {
   const id = Number(idParam);
   if (!Number.isInteger(id) || id <= 0) return { error: fail("VALIDATION", "无效的题目 ID") } as const;
   const q = await prisma.question.findUnique({
     where: { id },
-    select: { id: true, bankId: true, bank: { select: { createdBy: true } } },
+    select: { id: true, bankId: true },
   });
   if (!q) return { error: fail("NOT_FOUND", "题目不存在") } as const;
-  if (q.bank.createdBy !== teacherId) return { error: fail("FORBIDDEN", "无权操作该题目") } as const;
+  const access = await getBankAccessRole(prisma, teacher, q.bankId);
+  if (!access || !canWriteRole(access.role)) {
+    return { error: fail("FORBIDDEN", "无权操作该题目") } as const;
+  }
   return { id, bankId: q.bankId } as const;
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
   const { id } = await params;
-  const owned = await ownQuestionOr(id, g.userId);
+  const owned = await writableQuestionOr(id, teacher);
   if (owned.error) return owned.error;
 
   const body = await req.json().catch(() => null);
@@ -36,17 +47,19 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     const result = await prisma.$transaction(async (tx) => {
       await lockQuestionBank(tx, owned.bankId);
+      const currentAccess = await getBankAccessRole(tx, teacher, owned.bankId);
+      if (!currentAccess) return { error: "missing" } as const;
+      if (!canWriteRole(currentAccess.role)) return { error: "forbidden" } as const;
       const question = await tx.question.findUnique({
         where: { id: owned.id },
-        select: { bankId: true, contentHash: true, bank: { select: { createdBy: true, subjectId: true } } },
+        select: { bankId: true, contentHash: true },
       });
       if (!question || question.bankId !== owned.bankId) return { error: "missing" } as const;
-      if (question.bank.createdBy !== g.userId) return { error: "forbidden" } as const;
       const groups = await loadBankQuestionIdentityGroups(tx, owned.bankId, owned.id);
       const duplicate = classifyQuestionDuplicate(groups, parsed.data);
       if (duplicate) return { error: duplicate } as const;
       const resolvedChapter = await resolveChapterForBank(tx, {
-        subjectId: question.bank.subjectId,
+        subjectId: currentAccess.bank.subjectId,
         unitRaw: parsed.data.unit,
         createdBy: g.userId,
       });
@@ -82,8 +95,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
   const { id } = await params;
-  const owned = await ownQuestionOr(id, g.userId);
+  const owned = await writableQuestionOr(id, teacher);
   if (owned.error) return owned.error;
 
   await prisma.question.delete({ where: { id: owned.id } }); // 试卷快照为内容复制，不受影响

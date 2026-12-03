@@ -1,9 +1,9 @@
-// 收藏 / 取消收藏同系部共享试卷
+// 收藏 / 取消收藏共享试卷
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { canReadPaper, getTeacherContext } from "@/lib/teacher-access";
+import { canReadRole, getPaperAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 function parseId(idParam: string): number | null {
   const id = Number(idParam);
@@ -20,10 +20,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const paperId = parseId((await params).id);
   if (!paperId) return fail("VALIDATION", "无效的试卷 ID");
 
-  const paper = await prisma.paper.findUnique({ where: { id: paperId } });
-  if (!paper || paper.deletedAt) return fail("NOT_FOUND", "试卷不存在");
-  if (paper.createdBy === teacher.id) return fail("VALIDATION", "自己的试卷无需收藏");
-  if (!canReadPaper(teacher, paper)) return fail("FORBIDDEN", "仅可收藏本系部共享试卷");
+  const access = await getPaperAccessRole(prisma, teacher, paperId);
+  if (!access) return fail("NOT_FOUND", "试卷不存在");
+  if (access.paper.createdBy === teacher.id) return fail("VALIDATION", "自己的试卷无需收藏");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权收藏该试卷");
 
   await prisma.teacherSavedPaper.upsert({
     where: { teacherId_paperId: { teacherId: teacher.id, paperId } },

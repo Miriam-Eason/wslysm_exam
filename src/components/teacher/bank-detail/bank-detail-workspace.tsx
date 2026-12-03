@@ -21,6 +21,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   SlidersHorizontal,
   Tags,
   Trash2,
@@ -28,6 +29,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
+import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
 import { Button } from "@/components/arc/button/button";
@@ -57,6 +59,11 @@ import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
 import { ChapterPanel } from "@/components/teacher/banks/chapter-panel";
+import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+import {
+  buildCollaboratorAvatars,
+  formatShareSummaryText,
+} from "@/components/teacher/shared/share-helpers";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import {
@@ -84,6 +91,7 @@ const DIFF_DOT_CLASS: Record<Diff, string> = {
 export function BankDetailWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   bank,
   courseChapters,
@@ -102,6 +110,7 @@ export function BankDetailWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   bank: BankDetailMeta;
   courseChapters: { id: number; name: string }[];
@@ -148,6 +157,7 @@ export function BankDetailWorkspace({
   const [importOpen, setImportOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [chapterOpen, setChapterOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [batchMetaOpen, setBatchMetaOpen] = useState(false);
   const [batchMetaBusy, setBatchMetaBusy] = useState(false);
   const [batchUnitMode, setBatchUnitMode] = useState<"keep" | "set" | "clear">("keep");
@@ -187,12 +197,13 @@ export function BankDetailWorkspace({
     mobileFilterOpen ||
     mobileSearchOpen ||
     chapterOpen ||
+    shareOpen ||
     formOpen ||
     importOpen ||
     batchMetaOpen ||
     deleteTarget !== null;
 
-  const hasBatchBar = bank.isOwner && selectedIds.length > 0;
+  const hasBatchBar = bank.canWrite && selectedIds.length > 0;
 
   function wakeRail() {
     setRailCollapsed(false);
@@ -452,7 +463,7 @@ export function BankDetailWorkspace({
       : null;
 
   const toolItems: ExpandingButtonGroupItem[] = [
-    ...(bank.isOwner
+    ...(bank.canWrite
       ? [
           {
             id: "batch",
@@ -468,7 +479,7 @@ export function BankDetailWorkspace({
           } satisfies ExpandingButtonGroupItem,
         ]
       : []),
-    ...(subjectOption
+    ...(subjectOption && bank.canManageChapters
       ? [
           {
             id: "chapters",
@@ -481,7 +492,7 @@ export function BankDetailWorkspace({
           } satisfies ExpandingButtonGroupItem,
         ]
       : []),
-    ...(bank.isOwner
+    ...(bank.canWrite
       ? [
           {
             id: "import",
@@ -698,7 +709,7 @@ export function BankDetailWorkspace({
       </aside>
 
       <div className={styles.listColumn}>
-        {bank.isOwner && batchMode && questions.length > 0 && (
+        {bank.canWrite && batchMode && questions.length > 0 && (
           <div className={styles.batchSelectHeader}>
             <Checkbox
               label={`全选本页（${questions.length} 题）`}
@@ -721,7 +732,7 @@ export function BankDetailWorkspace({
               description={
                 hasActiveFilters
                   ? "调整左侧筛选条件或清空搜索关键词再试。"
-                  : bank.isOwner
+                  : bank.canWrite
                     ? "点击新建题目，或批量导入 Excel 开始建库。"
                     : "该共享题库暂未收录题目。"
               }
@@ -737,7 +748,7 @@ export function BankDetailWorkspace({
                   >
                     清除全部筛选
                   </Button>
-                ) : bank.isOwner ? (
+                ) : bank.canWrite ? (
                   <Button
                     type="button"
                     variant="primary"
@@ -757,7 +768,7 @@ export function BankDetailWorkspace({
             {questions.map((q) => {
               const checked = selectedIds.includes(q.id);
               const isExpanded = expandAll || expandedIds.includes(q.id);
-              const showCheckbox = bank.isOwner && (batchMode || selectedIds.length > 0);
+              const showCheckbox = bank.canWrite && (batchMode || selectedIds.length > 0);
 
               return (
                 <div key={q.id} className={styles.questionRow} role="listitem">
@@ -915,7 +926,7 @@ export function BankDetailWorkspace({
                   </div>
 
                   <div className={styles.rowActions}>
-                    {bank.isOwner ? (
+                    {bank.canWrite ? (
                       <ButtonGroup
                         size="sm"
                         collapseLabels={!isDesktop}
@@ -1019,7 +1030,7 @@ export function BankDetailWorkspace({
         setMobileFilterOpen(true);
       },
     },
-    ...(subjectOption
+    ...(subjectOption && bank.canManageChapters
       ? [
           {
             id: "chapters",
@@ -1046,7 +1057,7 @@ export function BankDetailWorkspace({
         setMobileSearchOpen(true);
       },
     },
-    ...(bank.isOwner
+    ...(bank.canWrite
       ? [
           {
             id: "create",
@@ -1188,10 +1199,24 @@ export function BankDetailWorkspace({
     </form>
   );
 
+  const shareSummaryText = formatShareSummaryText({
+    origin: bank.isOwner ? "own" : "shared",
+    accessRole: bank.accessRole,
+    ownerName: bank.ownerName,
+    departmentShareNames: bank.departmentShareNames,
+    memberCount: bank.membersPreview.length,
+  });
+
+  const collaboratorAvatars = buildCollaboratorAvatars(
+    { name: bank.ownerName, departmentName: bank.ownerDepartmentName },
+    bank.membersPreview,
+  );
+
   return (
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="banks"
       mobileNavOpen={mobileNavOpen}
@@ -1246,17 +1271,7 @@ export function BankDetailWorkspace({
                   <span className={styles.metaDot} aria-hidden="true">
                     ·
                   </span>
-                  <span>{bank.ownerName}</span>
-                  <span className={styles.metaDot} aria-hidden="true">
-                    ·
-                  </span>
-                  <span>
-                    {bank.isOwner
-                      ? bank.visibility === "DEPARTMENT"
-                        ? "系部共享"
-                        : "私有"
-                      : "只读共享"}
-                  </span>
+                  <span>{shareSummaryText}</span>
                   {bank.allowSelfPractice && (
                     <>
                       <span className={styles.metaDot} aria-hidden="true">
@@ -1271,65 +1286,92 @@ export function BankDetailWorkspace({
                 </div>
               </div>
 
-              {!bank.isOwner && (
-                <div className={styles.readonlyActions}>
-                  <ActionSwap
+              <div className={styles.headerActionsGroup}>
+                <button
+                  type="button"
+                  className={styles.collabClusterBtn}
+                  onClick={() => setShareOpen(true)}
+                  aria-label="查看或管理协作成员"
+                  title="查看或管理共享设置"
+                >
+                  <AvatarGroup
+                    members={collaboratorAvatars}
+                    max={4}
                     size="sm"
-                    value={saved ? "saved" : "unsaved"}
-                    failureLabel="请重试"
-                    states={[
-                      {
-                        id: "unsaved",
-                        label: "收藏",
-                        icon: <Bookmark size={16} strokeWidth={1.75} />,
-                        tone: "neutral",
-                        pendingLabel: "取消中",
-                      },
-                      {
-                        id: "saved",
-                        label: "已收藏",
-                        icon: <BookmarkCheck size={16} strokeWidth={1.75} />,
-                        tone: "success",
-                        pendingLabel: "收藏中",
-                      },
-                    ]}
-                    onAction={toggleSave}
+                    label="题库协作成员"
                   />
-                  <ActionSwap
-                    size="sm"
-                    failureLabel="请重试"
-                    states={[
-                      {
-                        id: "idle",
-                        label: "添加副本",
-                        icon: <Copy size={16} strokeWidth={1.75} />,
-                        tone: "neutral",
-                      },
-                      {
-                        id: "copied",
-                        label: "已添加",
-                        icon: <Check size={16} strokeWidth={1.75} />,
-                        tone: "success",
-                        pendingLabel: "复制中",
-                        holdFor: 2000,
-                      },
-                    ]}
-                    onAction={(next) => (next.id === "copied" ? copyToMine() : undefined)}
-                  />
-                  <Tooltip
-                    side="top"
-                    content="收藏：加入「我的题库」只读引用；添加副本：复制为可编辑个人题库。"
-                  >
-                    <button
-                      type="button"
-                      className={styles.helpIconBtn}
-                      aria-label="共享题库操作说明"
+                </button>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setShareOpen(true)}
+                >
+                  <Share2 size={14} strokeWidth={1.75} aria-hidden={true} />
+                  <span>共享</span>
+                </Button>
+
+                {!bank.isOwner && (
+                  <div className={styles.readonlyActions}>
+                    <ActionSwap
+                      size="sm"
+                      value={saved ? "saved" : "unsaved"}
+                      failureLabel="请重试"
+                      states={[
+                        {
+                          id: "unsaved",
+                          label: "收藏",
+                          icon: <Bookmark size={16} strokeWidth={1.75} />,
+                          tone: "neutral",
+                          pendingLabel: "取消中",
+                        },
+                        {
+                          id: "saved",
+                          label: "已收藏",
+                          icon: <BookmarkCheck size={16} strokeWidth={1.75} />,
+                          tone: "success",
+                          pendingLabel: "收藏中",
+                        },
+                      ]}
+                      onAction={toggleSave}
+                    />
+                    <ActionSwap
+                      size="sm"
+                      failureLabel="请重试"
+                      states={[
+                        {
+                          id: "idle",
+                          label: "添加副本",
+                          icon: <Copy size={16} strokeWidth={1.75} />,
+                          tone: "neutral",
+                        },
+                        {
+                          id: "copied",
+                          label: "已添加",
+                          icon: <Check size={16} strokeWidth={1.75} />,
+                          tone: "success",
+                          pendingLabel: "复制中",
+                          holdFor: 2000,
+                        },
+                      ]}
+                      onAction={(next) => (next.id === "copied" ? copyToMine() : undefined)}
+                    />
+                    <Tooltip
+                      side="top"
+                      content="收藏：加入「我的题库」并同步用于组卷与刷题；添加副本：复制为个人独立题库。"
                     >
-                      <Info size={16} strokeWidth={1.75} aria-hidden={true} />
-                    </button>
-                  </Tooltip>
-                </div>
-              )}
+                      <button
+                        type="button"
+                        className={styles.helpIconBtn}
+                        aria-label="共享题库操作说明"
+                      >
+                        <Info size={16} strokeWidth={1.75} aria-hidden={true} />
+                      </button>
+                    </Tooltip>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1382,12 +1424,12 @@ export function BankDetailWorkspace({
                 <ExpandingButtonGroup
                   size="md"
                   label="题库工具"
-                  defaultExpanded={bank.isOwner ? "batch" : "chapters"}
+                  defaultExpanded={bank.canWrite ? "batch" : "chapters"}
                   items={toolItems}
                 />
               )}
 
-              {bank.isOwner && (
+              {bank.canWrite && (
                 <Button
                   type="button"
                   variant="primary"
@@ -1420,6 +1462,15 @@ export function BankDetailWorkspace({
             </div>
 
             <div className={styles.mobileHeaderRight}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label="共享设置"
+                onClick={() => setShareOpen(true)}
+              >
+                <Share2 size={15} strokeWidth={1.75} aria-hidden={true} />
+              </Button>
               {!bank.isOwner && (
                 <ActionSwap
                   size="sm"
@@ -1785,7 +1836,7 @@ export function BankDetailWorkspace({
             </div>
           </div>
 
-          {bank.isOwner && (
+          {bank.canWrite && (
             <div className={styles.sheetGroup}>
               <p className={styles.sheetGroupTitle}>题目管理</p>
               <div className={styles.sheetActionGrid}>
@@ -1825,21 +1876,19 @@ export function BankDetailWorkspace({
                   <Download size={14} strokeWidth={1.75} aria-hidden={true} />
                   <span>下载模板</span>
                 </Button>
-                {!bank.isOwner ? null : (
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="sm"
-                    onClick={() => {
-                      setMobileFilterOpen(false);
-                      setEditing(null);
-                      setFormOpen(true);
-                    }}
-                  >
-                    <Plus size={14} strokeWidth={1.75} aria-hidden={true} />
-                    <span>新建题目</span>
-                  </Button>
-                )}
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setMobileFilterOpen(false);
+                    setEditing(null);
+                    setFormOpen(true);
+                  }}
+                >
+                  <Plus size={14} strokeWidth={1.75} aria-hidden={true} />
+                  <span>新建题目</span>
+                </Button>
               </div>
             </div>
           )}
@@ -2006,6 +2055,22 @@ export function BankDetailWorkspace({
           {batchMetaBody}
         </BottomSheet>
       )}
+
+      {/* 共享设置弹窗 */}
+      <ResourceShareDialog
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        resourceKind="bank"
+        resourceId={bank.id}
+        resourceName={bank.name}
+        onChanged={({ left }) => {
+          if (left) {
+            router.push(teacherRoutes.banks());
+          } else {
+            router.refresh();
+          }
+        }}
+      />
 
       {/* 单题删除确认 Dialog（内置 Arc ConfirmMorph） */}
       <Dialog

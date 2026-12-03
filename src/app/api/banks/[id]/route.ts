@@ -1,13 +1,16 @@
-// 题库详情 / 修改 / 删除（支持同系部只读与转为 PRIVATE 清理他人收藏）
+// 题库详情 / 修改（归属者与管理者）/ 删除（仅归属者）
 import type { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { updateBankSchema } from "@/lib/validations/bank";
 import {
-  canReadBank,
-  canWriteBank,
+  canChangeResourceSubject,
+  canReadRole,
+  canWriteRole,
+  getBankAccessRole,
   getTeacherContext,
+  normalizeSubjectName,
   resolveOrCreateSubject,
 } from "@/lib/teacher-access";
 import { syncBankQuestionsChaptersToSubject } from "@/lib/course-chapters";
@@ -27,38 +30,64 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
   const bankId = parseBankId((await params).id);
   if (!bankId) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({
-    where: { id: bankId },
-    include: {
-      teacher: { select: { name: true } },
-      subjectRef: { select: { id: true, name: true, color: true } },
-      _count: { select: { questions: true } },
-    },
-  });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (!canReadBank(teacher, bank)) return fail("FORBIDDEN", "无权查看该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权查看该题库");
 
-  const saved = await prisma.teacherSavedBank.findUnique({
-    where: { teacherId_bankId: { teacherId: teacher.id, bankId: bank.id } },
-  });
+  const [detail, saved] = await Promise.all([
+    prisma.questionBank.findUnique({
+      where: { id: bankId },
+      include: {
+        teacher: { select: { name: true, department: { select: { name: true } } } },
+        subjectRef: { select: { id: true, name: true, color: true } },
+        members: {
+          orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+          select: {
+            teacherId: true,
+            role: true,
+            teacher: { select: { name: true, department: { select: { name: true } } } },
+          },
+        },
+        departmentShares: {
+          orderBy: { createdAt: "asc" },
+          select: { department: { select: { name: true } } },
+        },
+        _count: { select: { questions: true } },
+      },
+    }),
+    prisma.teacherSavedBank.findUnique({
+      where: { teacherId_bankId: { teacherId: teacher.id, bankId } },
+    }),
+  ]);
+  if (!detail) return fail("NOT_FOUND", "题库不存在");
 
   return ok({
-    id: bank.id,
-    name: bank.name,
-    description: bank.description,
-    subjectId: bank.subjectId,
-    subject: bank.subjectRef?.name ?? bank.subject ?? null,
-    visibility: bank.visibility,
-    allowSelfPractice: bank.allowSelfPractice,
-    isPinned: bank.createdBy === teacher.id ? bank.isPinned : Boolean(saved?.isPinned),
-    isOwner: bank.createdBy === teacher.id,
+    id: detail.id,
+    name: detail.name,
+    description: detail.description,
+    subjectId: detail.subjectId,
+    subject: detail.subjectRef?.name ?? detail.subject ?? null,
+    allowSelfPractice: detail.allowSelfPractice,
+    isPinned: detail.createdBy === teacher.id ? detail.isPinned : Boolean(saved?.isPinned),
+    isOwner: detail.createdBy === teacher.id,
+    accessRole: access.role,
+    canWrite: canWriteRole(access.role),
+    canChangeSubject: canChangeResourceSubject(teacher, detail, access.role),
     isSaved: Boolean(saved),
-    ownerName: bank.teacher.name,
-    copiedFromId: bank.copiedFromId,
-    copiedFromTeacherName: bank.copiedFromTeacherName,
-    questionCount: bank._count.questions,
-    createdAt: bank.createdAt,
-    updatedAt: bank.updatedAt,
+    ownerName: detail.teacher.name,
+    ownerDepartmentName: detail.teacher.department?.name ?? null,
+    membersPreview: detail.members.map((m) => ({
+      teacherId: m.teacherId,
+      name: m.teacher.name,
+      departmentName: m.teacher.department?.name ?? null,
+      role: m.role,
+    })),
+    departmentShareNames: detail.departmentShares.map((d) => d.department.name),
+    copiedFromId: detail.copiedFromId,
+    copiedFromTeacherName: detail.copiedFromTeacherName,
+    questionCount: detail._count.questions,
+    createdAt: detail.createdAt,
+    updatedAt: detail.updatedAt,
   });
 }
 
@@ -72,16 +101,32 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const bankId = parseBankId((await params).id);
   if (!bankId) return fail("VALIDATION", "无效的题库 ID");
 
-  const existing = await prisma.questionBank.findUnique({ where: { id: bankId } });
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "仅归属者或管理者可编辑该题库");
+
+  const existing = await prisma.questionBank.findUnique({
+    where: { id: bankId },
+    include: { subjectRef: { select: { name: true } } },
+  });
   if (!existing) return fail("NOT_FOUND", "题库不存在");
-  if (!canWriteBank(teacher, existing)) return fail("FORBIDDEN", "仅创建者可编辑该题库");
 
   const body = await req.json().catch(() => null);
   const parsed = updateBankSchema.safeParse(body);
   if (!parsed.success) return fail("VALIDATION", "参数校验失败", parsed.error.flatten());
 
+  const existingSubjectName = existing.subjectRef?.name ?? existing.subject ?? null;
+  const inputSubjectName = normalizeSubjectName(parsed.data.subject);
+  const isSubjectChanging =
+    (parsed.data.subjectId !== undefined && parsed.data.subjectId !== existing.subjectId) ||
+    (parsed.data.subject !== undefined &&
+      inputSubjectName !== normalizeSubjectName(existingSubjectName));
+
   let subjectUpdate: { subjectId?: number | null; subject?: string | null } = {};
-  if (parsed.data.subjectId !== undefined || parsed.data.subject !== undefined) {
+  if (isSubjectChanging) {
+    if (!canChangeResourceSubject(teacher, existing, access.role)) {
+      return fail("FORBIDDEN", "外系部管理者不可修改题库所属科目");
+    }
     try {
       const resolved = await resolveOrCreateSubject(
         existing.departmentId ?? teacher.departmentId,
@@ -101,8 +146,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
-  const nextVisibility = parsed.data.visibility;
-
   const updated = await prisma.$transaction(async (tx) => {
     const bank = await tx.questionBank.update({
       where: { id: bankId },
@@ -112,18 +155,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           description: parsed.data.description || null,
         }),
         ...subjectUpdate,
-        ...(nextVisibility !== undefined && { visibility: nextVisibility }),
         ...(parsed.data.allowSelfPractice !== undefined && {
           allowSelfPractice: parsed.data.allowSelfPractice,
         }),
       },
     });
-
-    if (nextVisibility === "PRIVATE" && existing.visibility !== "PRIVATE") {
-      await tx.teacherSavedBank.deleteMany({
-        where: { bankId, teacherId: { not: existing.createdBy } },
-      });
-    }
 
     if (
       subjectUpdate.subjectId !== undefined &&
@@ -144,7 +180,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     name: updated.name,
     subjectId: updated.subjectId,
     subject: updated.subject,
-    visibility: updated.visibility,
     allowSelfPractice: updated.allowSelfPractice,
   });
 }
@@ -158,7 +193,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
 
   const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
   if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "仅创建者可删除该题库");
+  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "仅归属者可删除该题库");
 
   await prisma.questionBank.delete({ where: { id: bankId } });
   return ok({ id: bankId, deleted: true });

@@ -203,6 +203,7 @@ function sortStudents(rows: StudentTableRow[], sort: SortState): StudentTableRow
 export function MonitorWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   classes,
   initialClassId,
@@ -217,6 +218,7 @@ export function MonitorWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   classes: MonitorClassOption[];
   initialClassId: number | null;
@@ -1036,6 +1038,7 @@ export function MonitorWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="monitor"
       mobileNavOpen={mobileNavOpen}

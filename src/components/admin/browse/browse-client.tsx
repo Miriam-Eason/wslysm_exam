@@ -278,9 +278,20 @@ export function BrowseClient({
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-wrap gap-1">
-                            <Badge variant={row.visibility === "DEPARTMENT" ? "primary" : "neutral"}>
-                              {row.visibility === "DEPARTMENT" ? "系部共享" : "私有"}
-                            </Badge>
+                            {(() => {
+                              const depts = (row.departmentShareNames as string[]) ?? [];
+                              const members = Number(row.memberCount ?? 0);
+                              const isShared = depts.length > 0 || members > 0;
+                              const parts = [
+                                ...(depts.length > 0 ? [`${depts.length} 系部`] : []),
+                                ...(members > 0 ? [`${members} 成员`] : []),
+                              ];
+                              return (
+                                <Badge variant={isShared ? "primary" : "neutral"}>
+                                  {isShared ? parts.join(" · ") : "私有"}
+                                </Badge>
+                              );
+                            })()}
                             {Boolean(row.allowSelfPractice) && (
                               <Badge variant="success">开放刷题</Badge>
                             )}
@@ -299,9 +310,20 @@ export function BrowseClient({
                           {String(row.ownerName ?? "—")}
                         </TableCell>
                         <TableCell>
-                          <Badge variant={row.visibility === "DEPARTMENT" ? "primary" : "neutral"}>
-                            {row.visibility === "DEPARTMENT" ? "系部共享" : "私有"}
-                          </Badge>
+                          {(() => {
+                            const depts = (row.departmentShareNames as string[]) ?? [];
+                            const members = Number(row.memberCount ?? 0);
+                            const isShared = depts.length > 0 || members > 0;
+                            const parts = [
+                              ...(depts.length > 0 ? [`${depts.length} 系部`] : []),
+                              ...(members > 0 ? [`${members} 成员`] : []),
+                            ];
+                            return (
+                              <Badge variant={isShared ? "primary" : "neutral"}>
+                                {isShared ? parts.join(" · ") : "私有"}
+                              </Badge>
+                            );
+                          })()}
                         </TableCell>
                         <TableCell className="tabular-nums">
                           {String(row.questionCount)} / {String(row.examCount)}

@@ -75,6 +75,7 @@ const STATUS_LABEL: Record<"active" | "expired" | "archived", string> = {
 export function ExamsWorkspace({
   userName,
   userUsername,
+  userDepartmentName,
   isAdmin,
   initialExams,
   classes,
@@ -83,6 +84,7 @@ export function ExamsWorkspace({
 }: {
   userName: string;
   userUsername: string;
+  userDepartmentName?: string | null;
   isAdmin: boolean;
   initialExams: ExamSummary[];
   classes: ExamClassOption[];
@@ -849,6 +851,7 @@ export function ExamsWorkspace({
     <TeacherShell
       userName={userName}
       userUsername={userUsername}
+      userDepartmentName={userDepartmentName}
       isAdmin={isAdmin}
       activeNav="exams"
       mobileNavOpen={mobileNavOpen}

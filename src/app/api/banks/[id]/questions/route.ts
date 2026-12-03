@@ -14,7 +14,12 @@ import {
   QuestionBankNotFoundError,
 } from "@/lib/question-duplicates";
 import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff } from "@/lib/question";
-import { canReadBank, getTeacherContext } from "@/lib/teacher-access";
+import {
+  canReadRole,
+  canWriteRole,
+  getBankAccessRole,
+  getTeacherContext,
+} from "@/lib/teacher-access";
 import {
   compareUnitValues,
   normalizeChapterName,
@@ -32,6 +37,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canReadRole(access.role)) return fail("FORBIDDEN", "无权查看该题库");
+
   const bank = await prisma.questionBank.findUnique({
     where: { id: bankId },
     include: {
@@ -40,7 +49,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     },
   });
   if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (!canReadBank(teacher, bank)) return fail("FORBIDDEN", "无权查看该题库");
 
   const sp = req.nextUrl.searchParams;
   const qParam = sp.get("q")?.trim();
@@ -167,9 +175,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       id: bank.id,
       name: bank.name,
       subject: bank.subjectRef?.name ?? bank.subject ?? null,
-      visibility: bank.visibility,
       allowSelfPractice: bank.allowSelfPractice,
       isOwner: bank.createdBy === teacher.id,
+      accessRole: access.role,
+      canWrite: canWriteRole(access.role),
       isSaved: Boolean(savedRecord),
       ownerName: bank.teacher.name,
     },
@@ -180,13 +189,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
 
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
+
   const { id } = await params;
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权操作该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "无权操作该题库");
 
   const body = await req.json().catch(() => null);
   const parsed = questionInputSchema.safeParse(body);
@@ -195,17 +207,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   try {
     const result = await prisma.$transaction(async (tx) => {
       await lockQuestionBank(tx, bankId);
-      const currentBank = await tx.questionBank.findUnique({
-        where: { id: bankId },
-        select: { createdBy: true, subjectId: true },
-      });
-      if (!currentBank) return { error: "missing" } as const;
-      if (currentBank.createdBy !== g.userId) return { error: "forbidden" } as const;
+      const currentAccess = await getBankAccessRole(tx, teacher, bankId);
+      if (!currentAccess) return { error: "missing" } as const;
+      if (!canWriteRole(currentAccess.role)) return { error: "forbidden" } as const;
       const groups = await loadBankQuestionIdentityGroups(tx, bankId);
       const duplicate = classifyQuestionDuplicate(groups, parsed.data);
       if (duplicate) return { error: duplicate } as const;
       const resolvedChapter = await resolveChapterForBank(tx, {
-        subjectId: currentBank.subjectId,
+        subjectId: currentAccess.bank.subjectId,
         unitRaw: parsed.data.unit,
         createdBy: g.userId,
       });

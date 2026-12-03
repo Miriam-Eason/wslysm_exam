@@ -1,4 +1,5 @@
-import type { SubjectOption } from "@/components/teacher/banks/types";
+import type { ResourceAccessRoleClient, SubjectOption } from "@/components/teacher/banks/types";
+import type { SharePreviewMember } from "@/components/teacher/shared/share-helpers";
 import type { QType } from "@/lib/question";
 
 export type PaperSummary = {
@@ -8,12 +9,17 @@ export type PaperSummary = {
   subjectId: number | null;
   subject: string | null;
   subjectColor: string | null;
-  visibility: "PRIVATE" | "DEPARTMENT";
   isPinned: boolean;
   isSaved: boolean;
   origin: "own" | "saved" | "shared";
+  accessRole: ResourceAccessRoleClient;
+  canWrite: boolean;
+  canChangeSubject: boolean;
   ownerId: number;
   ownerName: string;
+  ownerDepartmentName: string | null;
+  membersPreview: SharePreviewMember[];
+  departmentShareNames: string[];
   copiedFromTeacherName: string | null;
   questionCount: number;
   totalScore: number;
@@ -49,10 +55,15 @@ export type PaperDetailData = {
   description: string | null;
   subjectId: number | null;
   subject: string | null;
-  visibility: "PRIVATE" | "DEPARTMENT";
   isOwner: boolean;
+  accessRole: ResourceAccessRoleClient;
+  canWrite: boolean;
+  canChangeSubject: boolean;
   isSaved: boolean;
   ownerName: string;
+  ownerDepartmentName: string | null;
+  membersPreview: SharePreviewMember[];
+  departmentShareNames: string[];
   publishedCount: number;
   blueprintBankIds: number[];
   questions: PaperDetailQuestionItem[];

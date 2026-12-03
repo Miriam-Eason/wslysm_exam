@@ -466,9 +466,24 @@ export async function requireSubjectChapterAccess(subjectIdParam: string) {
   });
   if (!subject) return { error: fail("NOT_FOUND", "科目不存在") } as const;
 
-  const allowed =
+  let allowed =
     teacher.isAdmin ||
     (teacher.departmentId !== null && subject.departmentId === teacher.departmentId);
+
+  if (!allowed) {
+    const managedBank = await prisma.questionBank.findFirst({
+      where: {
+        subjectId,
+        OR: [
+          { createdBy: teacher.id },
+          { members: { some: { teacherId: teacher.id, role: "MANAGER" } } },
+        ],
+      },
+      select: { id: true },
+    });
+    allowed = managedBank !== null;
+  }
+
   if (!allowed) {
     return { error: fail("FORBIDDEN", "无权管理该科目的章节") } as const;
   }

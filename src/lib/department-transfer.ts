@@ -30,31 +30,78 @@ export async function transferTeachersDepartment(
     data: { departmentId },
   });
 
-  // 清理这些教师对“非目标系部”资源的收藏引用
-  if (departmentId === null) {
-    await tx.teacherSavedBank.deleteMany({
+  // 清理这些教师在目标系部下不再具备读权限的收藏引用（保留个人协作成员身份对应的收藏）
+  const [savedBanks, savedPapers] = await Promise.all([
+    tx.teacherSavedBank.findMany({
       where: { teacherId: { in: teacherIds } },
-    });
-    await tx.teacherSavedPaper.deleteMany({
-      where: { teacherId: { in: teacherIds } },
-    });
-  } else {
-    await tx.teacherSavedBank.deleteMany({
-      where: {
-        teacherId: { in: teacherIds },
+      select: {
+        teacherId: true,
+        bankId: true,
         bank: {
-          OR: [{ departmentId: null }, { departmentId: { not: departmentId } }],
+          select: {
+            createdBy: true,
+            members: {
+              where: { teacherId: { in: teacherIds } },
+              select: { teacherId: true },
+            },
+            departmentShares:
+              departmentId !== null
+                ? { where: { departmentId }, select: { departmentId: true } }
+                : false,
+          },
         },
       },
-    });
-    await tx.teacherSavedPaper.deleteMany({
-      where: {
-        teacherId: { in: teacherIds },
+    }),
+    tx.teacherSavedPaper.findMany({
+      where: { teacherId: { in: teacherIds } },
+      select: {
+        teacherId: true,
+        paperId: true,
         paper: {
-          OR: [{ departmentId: null }, { departmentId: { not: departmentId } }],
+          select: {
+            createdBy: true,
+            deletedAt: true,
+            members: {
+              where: { teacherId: { in: teacherIds } },
+              select: { teacherId: true },
+            },
+            departmentShares:
+              departmentId !== null
+                ? { where: { departmentId }, select: { departmentId: true } }
+                : false,
+          },
         },
       },
-    });
+    }),
+  ]);
+
+  for (const row of savedBanks) {
+    const hasMember = row.bank.members.some((m) => m.teacherId === row.teacherId);
+    const hasDept =
+      departmentId !== null &&
+      Array.isArray(row.bank.departmentShares) &&
+      row.bank.departmentShares.length > 0;
+    if (!hasMember && !hasDept && row.bank.createdBy !== row.teacherId) {
+      await tx.teacherSavedBank.delete({
+        where: { teacherId_bankId: { teacherId: row.teacherId, bankId: row.bankId } },
+      });
+    }
+  }
+
+  for (const row of savedPapers) {
+    const hasMember = row.paper.members.some((m) => m.teacherId === row.teacherId);
+    const hasDept =
+      departmentId !== null &&
+      Array.isArray(row.paper.departmentShares) &&
+      row.paper.departmentShares.length > 0;
+    if (
+      row.paper.deletedAt !== null ||
+      (!hasMember && !hasDept && row.paper.createdBy !== row.teacherId)
+    ) {
+      await tx.teacherSavedPaper.delete({
+        where: { teacherId_paperId: { teacherId: row.teacherId, paperId: row.paperId } },
+      });
+    }
   }
 
   let migratedBanks = 0;
@@ -79,28 +126,6 @@ export async function transferTeachersDepartment(
 
     const bankIds = banks.map((b) => b.id);
     const paperIds = papers.map((p) => p.id);
-
-    // 清理非目标系部教师对这些随迁题库/试卷的收藏
-    if (bankIds.length > 0) {
-      await tx.teacherSavedBank.deleteMany({
-        where: {
-          bankId: { in: bankIds },
-          ...(departmentId === null
-            ? {}
-            : { teacher: { OR: [{ departmentId: null }, { departmentId: { not: departmentId } }] } }),
-        },
-      });
-    }
-    if (paperIds.length > 0) {
-      await tx.teacherSavedPaper.deleteMany({
-        where: {
-          paperId: { in: paperIds },
-          ...(departmentId === null
-            ? {}
-            : { teacher: { OR: [{ departmentId: null }, { departmentId: { not: departmentId } }] } }),
-        },
-      });
-    }
 
     if (departmentId === null) {
       if (bankIds.length > 0) {
