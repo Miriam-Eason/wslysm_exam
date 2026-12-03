@@ -1,16 +1,19 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
-import { ExamList, type ExamSummary } from "@/components/teacher/exams/exam-list";
+import { ExamsWorkspace } from "@/components/teacher/exams/exams-workspace";
+import type { ExamSummary } from "@/components/teacher/exams/types";
 
-export const metadata = { title: "考试管理 · 无锡旅游商贸助考宝" };
+export const metadata = {
+  title: "考试管理 · 无锡旅游商贸助考宝",
+};
 
-export default async function ExamsPage() {
+export default async function TeacherExamsPage() {
   const session = await requireRole("teacher");
   const teacher = await getTeacherContext(Number(session.user.id));
   if (!teacher) return null;
 
-  const [examRows, classRows, subjectRows] = await Promise.all([
+  const [examRows, classRows, subjectRows, teacherMeta] = await Promise.all([
     prisma.exam.findMany({
       where: { createdBy: teacher.id },
       orderBy: { createdAt: "desc" },
@@ -33,6 +36,10 @@ export default async function ExamsPage() {
           select: { id: true, name: true, color: true },
         })
       : Promise.resolve([]),
+    prisma.teacher.findUnique({
+      where: { id: teacher.id },
+      select: { name: true, username: true, isAdmin: true },
+    }),
   ]);
 
   const exams: ExamSummary[] = examRows.map((e) => {
@@ -59,22 +66,18 @@ export default async function ExamsPage() {
   });
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight text-on-surface">考试管理</h1>
-        <p className="text-sm text-on-surface-variant">
-          支持从标准试卷一卷多发或跨题库直接组卷；生成不可变题目快照后，原题改动不影响考试。
-        </p>
-      </header>
-      <ExamList
-        initialExams={exams}
-        classes={classRows.map((c) => c.class)}
-        subjects={subjectRows.map((s) => ({
-          id: s.id,
-          name: s.name,
-          color: s.color ?? subjectColorForName(s.name),
-        }))}
-      />
-    </div>
+    <ExamsWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      initialExams={exams}
+      classes={classRows.map((c) => c.class)}
+      subjects={subjectRows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color ?? subjectColorForName(s.name),
+      }))}
+      serverNowIso={new Date().toISOString()}
+    />
   );
 }

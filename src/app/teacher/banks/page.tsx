@@ -1,16 +1,19 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
-import { BankList, type BankSummary } from "@/components/teacher/banks/bank-list";
+import { BanksWorkspace } from "@/components/teacher/banks/banks-workspace";
+import type { BankSummary } from "@/components/teacher/banks/types";
 
-export const metadata = { title: "题库管理 · 无锡旅游商贸助考宝" };
+export const metadata = {
+  title: "题库管理 · 无锡旅游商贸助考宝",
+};
 
-export default async function BanksPage() {
+export default async function TeacherBanksPage() {
   const session = await requireRole("teacher");
   const teacher = await getTeacherContext(Number(session.user.id));
   if (!teacher) return null;
 
-  const [ownRows, savedRows, sharedRows, subjects] = await Promise.all([
+  const [ownRows, savedRows, sharedRows, subjects, teacherMeta] = await Promise.all([
     prisma.questionBank.findMany({
       where: { createdBy: teacher.id },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
@@ -62,6 +65,10 @@ export default async function BanksPage() {
           select: { id: true, name: true, color: true },
         })
       : Promise.resolve([]),
+    prisma.teacher.findUnique({
+      where: { id: teacher.id },
+      select: { name: true, username: true, isAdmin: true },
+    }),
   ]);
 
   const savedIdSet = new Set(savedRows.map((s) => s.bankId));
@@ -95,26 +102,20 @@ export default async function BanksPage() {
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight text-on-surface">题库管理</h1>
-        <p className="text-sm text-on-surface-variant">
-          管理个人题库或收藏引用同系部共享题库；已组卷的试卷与考试快照不受删改影响。
-        </p>
-      </header>
-
-      <BankList
-        initialData={{
-          ownBanks: ownRows.map((b) => format(b, "own", b.isPinned)),
-          savedBanks: savedRows.map((s) => format(s.bank, "saved", s.isPinned)),
-          sharedBanks: sharedRows.map((b) => format(b, "shared", false)),
-          subjects: subjects.map((s) => ({
-            id: s.id,
-            name: s.name,
-            color: s.color ?? subjectColorForName(s.name),
-          })),
-        }}
-      />
-    </div>
+    <BanksWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={Boolean(teacherMeta?.isAdmin)}
+      initialData={{
+        ownBanks: ownRows.map((b) => format(b, "own", b.isPinned)),
+        savedBanks: savedRows.map((s) => format(s.bank, "saved", s.isPinned)),
+        sharedBanks: sharedRows.map((b) => format(b, "shared", false)),
+        subjects: subjects.map((s) => ({
+          id: s.id,
+          name: s.name,
+          color: s.color ?? subjectColorForName(s.name),
+        })),
+      }}
+    />
   );
 }

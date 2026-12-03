@@ -2,11 +2,14 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getExamStats } from "@/lib/stats";
-import { ExamStats } from "@/components/teacher/exams/exam-stats";
+import { canReadPaper } from "@/lib/teacher-access";
+import { ExamStatsWorkspace } from "@/components/teacher/exams/exam-stats-workspace";
 
-export const metadata = { title: "成绩统计 · 无锡旅游商贸助考宝" };
+export const metadata = {
+  title: "成绩统计 · 无锡旅游商贸助考宝",
+};
 
-export default async function ExamStatsPage({
+export default async function TeacherExamStatsPage({
   params,
   searchParams,
 }: {
@@ -18,29 +21,62 @@ export default async function ExamStatsPage({
   const { id } = await params;
   const { classId: classIdRaw } = await searchParams;
   const examId = Number(id);
-  if (!Number.isFinite(examId)) notFound();
+  if (!Number.isInteger(examId) || examId <= 0) notFound();
+
   const parsedClassId = classIdRaw && /^\d+$/.test(classIdRaw) ? Number(classIdRaw) : undefined;
 
-  const exam = await prisma.exam.findFirst({
-    where: { id: examId, createdBy: teacherId },
-    select: { id: true, name: true, type: true, deadline: true, deletedAt: true },
-  });
+  const [exam, teacherMeta] = await Promise.all([
+    prisma.exam.findFirst({
+      where: { id: examId, createdBy: teacherId },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        deadline: true,
+        deletedAt: true,
+        paper: {
+          select: {
+            id: true,
+            createdBy: true,
+            departmentId: true,
+            visibility: true,
+            deletedAt: true,
+          },
+        },
+      },
+    }),
+    prisma.teacher.findUnique({
+      where: { id: teacherId },
+      select: { name: true, username: true, isAdmin: true, departmentId: true },
+    }),
+  ]);
   if (!exam) notFound();
 
-  const stats = await getExamStats(examId, parsedClassId);
+  const paperId =
+    exam.paper &&
+    canReadPaper(
+      { id: teacherId, departmentId: teacherMeta?.departmentId ?? null },
+      exam.paper,
+    )
+      ? exam.paper.id
+      : null;
+
+  const stats = await getExamStats(examId, parsedClassId, { wrongOnly: true });
 
   return (
-    <div className="flex flex-col gap-7">
-      <ExamStats
-        exam={{
-          id: exam.id,
-          name: exam.name,
-          type: exam.type as "EXAM" | "PRACTICE",
-          deadline: exam.deadline?.toISOString() ?? null,
-          isArchived: !!exam.deletedAt,
-        }}
-        stats={stats}
-      />
-    </div>
+    <ExamStatsWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      exam={{
+        id: exam.id,
+        name: exam.name,
+        type: exam.type as "EXAM" | "PRACTICE",
+        deadline: exam.deadline?.toISOString() ?? null,
+        isArchived: Boolean(exam.deletedAt),
+        paperId,
+      }}
+      initialStats={stats}
+    />
   );
 }

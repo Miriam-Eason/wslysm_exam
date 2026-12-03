@@ -1,19 +1,26 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Prisma } from "@prisma/client";
-import { ChevronLeft, ChevronRight, ArrowLeft, BookOpen } from "lucide-react";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { QuestionList } from "@/components/teacher/banks/question-list";
-import type { EditableQuestion } from "@/components/teacher/banks/question-form-dialog";
-import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff, type QuestionOption } from "@/lib/question";
+import {
+  QUESTION_TYPES,
+  DIFFICULTIES,
+  type QType,
+  type Diff,
+  type QuestionOption,
+} from "@/lib/question";
 import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
 import { canReadBank, getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
-import { Badge } from "@/components/ui/badge";
+import { BankDetailWorkspace } from "@/components/teacher/bank-detail/bank-detail-workspace";
+import type { BankDetailQuestion } from "@/components/teacher/bank-detail/types";
+
+export const metadata = {
+  title: "题库详情 · 无锡旅游商贸助考宝",
+};
 
 const PAGE_SIZE = 20;
 
-export default async function BankDetailPage({
+export default async function TeacherBankDetailPage({
   params,
   searchParams,
 }: {
@@ -56,7 +63,7 @@ export default async function BankDetailPage({
     : "";
   const filterUnit = sp.unit ?? "";
   const filterKp = sp.knowledgePoint ?? "";
-  const page = Math.max(1, Number(sp.page) || 1);
+  const requestedPage = Math.max(1, Number(sp.page) || 1);
 
   const andClauses: Prisma.QuestionWhereInput[] = [];
   if (filterQuery) {
@@ -88,29 +95,23 @@ export default async function BankDetailPage({
     ...(andClauses.length > 0 ? { AND: andClauses } : {}),
   };
 
-  const [total, allBankTotal, rows, unitRows, kpRows, savedRecord, courseChapters] = await Promise.all([
+  const [
+    total,
+    allBankTotal,
+    unitRows,
+    kpRows,
+    typeRows,
+    difficultyRows,
+    savedRecord,
+    courseChapters,
+    teacherMeta,
+  ] = await Promise.all([
     prisma.question.count({ where }),
     prisma.question.count({ where: { bankId } }),
-    prisma.question.findMany({
-      where,
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      orderBy: { id: "desc" },
-      select: {
-        id: true,
-        type: true,
-        stem: true,
-        options: true,
-        answer: true,
-        difficulty: true,
-        analysis: true,
-        textbook: true,
-        unit: true,
-        knowledgePoint: true,
-      },
-    }),
     prisma.question.groupBy({ by: ["unit"], where: { bankId }, _count: { _all: true } }),
     prisma.question.groupBy({ by: ["knowledgePoint"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["type"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["difficulty"], where: { bankId }, _count: { _all: true } }),
     isOwner
       ? Promise.resolve(null)
       : prisma.teacherSavedBank.findUnique({
@@ -123,7 +124,33 @@ export default async function BankDetailPage({
           select: { id: true, name: true, sortOrder: true },
         })
       : Promise.resolve([]),
+    prisma.teacher.findUnique({
+      where: { id: teacher.id },
+      select: { name: true, username: true, isAdmin: true },
+    }),
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const safePage = Math.min(requestedPage, totalPages);
+
+  const rows = await prisma.question.findMany({
+    where,
+    skip: (safePage - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    orderBy: { id: "desc" },
+    select: {
+      id: true,
+      type: true,
+      stem: true,
+      options: true,
+      answer: true,
+      difficulty: true,
+      analysis: true,
+      textbook: true,
+      unit: true,
+      knowledgePoint: true,
+    },
+  });
 
   const chapterOrderMap = new Map<string, number>();
   courseChapters.forEach((ch, idx) => {
@@ -153,8 +180,7 @@ export default async function BankDetailPage({
       });
   };
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const questions: EditableQuestion[] = rows.map((q) => ({
+  const questions: BankDetailQuestion[] = rows.map((q) => ({
     id: q.id,
     type: q.type as QType,
     stem: q.stem,
@@ -167,118 +193,48 @@ export default async function BankDetailPage({
     knowledgePoint: q.knowledgePoint,
   }));
 
-  const pageHref = (p: number) => {
-    const q = new URLSearchParams();
-    if (filterQuery) q.set("q", filterQuery);
-    if (filterType) q.set("type", filterType);
-    if (filterDifficulty) q.set("difficulty", filterDifficulty);
-    if (filterUnit) q.set("unit", filterUnit);
-    if (filterKp) q.set("knowledgePoint", filterKp);
-    q.set("page", String(p));
-    return `/teacher/banks/${bankId}?${q.toString()}`;
-  };
-
   const subjectName = bank.subjectRef?.name ?? bank.subject ?? null;
+  const subjectColor =
+    bank.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null);
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <Link
-          href="/teacher/banks"
-          className="inline-flex w-fit items-center gap-1 text-sm text-on-surface-variant hover:text-primary"
-        >
-          <ArrowLeft className="size-4" />
-          返回题库列表
-        </Link>
-        <div className="flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold tracking-tight text-on-surface">{bank.name}</h1>
-            <Badge variant={bank.visibility === "DEPARTMENT" ? "primary" : "neutral"}>
-              {bank.visibility === "DEPARTMENT" ? "系部共享" : "私有"}
-            </Badge>
-            {bank.allowSelfPractice && <Badge variant="success">自主刷题已开放</Badge>}
-            {!isOwner && <Badge variant="primary">来自 {bank.teacher.name}（只读）</Badge>}
-          </div>
-          <p className="flex items-center gap-1.5 text-sm text-on-surface-variant">
-            <BookOpen className="size-4" />
-            共 {allBankTotal} 道题（当前匹配 {total} 道）
-            {subjectName ? ` · ${subjectName}` : ""}
-          </p>
-        </div>
-      </div>
-
-      <QuestionList
-        bankId={bankId}
-        isOwner={isOwner}
-        initialSaved={Boolean(savedRecord)}
-        ownerName={bank.teacher.name}
-        bankSubjectId={bank.subjectId}
-        bankSubjectName={subjectName}
-        bankSubjectColor={
-          bank.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null)
-        }
-        courseChapters={courseChapters.map((ch) => ({ id: ch.id, name: ch.name }))}
-        questions={questions}
-        units={toBuckets(
-          unitRows.map((r) => ({ val: r.unit, count: r._count._all })),
-          chapterOrderMap,
-        )}
-        knowledgePoints={toBuckets(
-          kpRows.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
-        )}
-        filterQuery={filterQuery}
-        filterType={filterType}
-        filterDifficulty={filterDifficulty}
-        filterUnit={filterUnit}
-        filterKnowledgePoint={filterKp}
-      />
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-on-surface-variant">
-            第 {page} / {totalPages} 页 · 共 {total} 题
-          </span>
-          <div className="flex items-center gap-2">
-            <PagerLink href={pageHref(page - 1)} disabled={page <= 1} label="上一页" dir="prev" />
-            <PagerLink
-              href={pageHref(page + 1)}
-              disabled={page >= totalPages}
-              label="下一页"
-              dir="next"
-            />
-          </div>
-        </div>
+    <BankDetailWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={Boolean(teacherMeta?.isAdmin)}
+      bank={{
+        id: bank.id,
+        name: bank.name,
+        description: bank.description,
+        visibility: bank.visibility,
+        allowSelfPractice: bank.allowSelfPractice,
+        ownerName: bank.teacher.name,
+        isOwner,
+        initialSaved: Boolean(savedRecord),
+        subjectId: bank.subjectId,
+        subjectName,
+        subjectColor,
+        allBankTotal,
+        filteredTotal: total,
+      }}
+      courseChapters={courseChapters.map((ch) => ({ id: ch.id, name: ch.name }))}
+      questions={questions}
+      units={toBuckets(
+        unitRows.map((r) => ({ val: r.unit, count: r._count._all })),
+        chapterOrderMap,
       )}
-    </div>
-  );
-}
-
-function PagerLink({
-  href,
-  disabled,
-  label,
-  dir,
-}: {
-  href: string;
-  disabled: boolean;
-  label: string;
-  dir: "prev" | "next";
-}) {
-  const cls = "inline-flex h-9 items-center gap-1 rounded-lg border border-outline-variant px-3 text-sm transition";
-  if (disabled) {
-    return (
-      <span className={`${cls} cursor-not-allowed text-on-surface-variant/40`}>
-        {dir === "prev" && <ChevronLeft className="size-4" />}
-        {label}
-        {dir === "next" && <ChevronRight className="size-4" />}
-      </span>
-    );
-  }
-  return (
-    <Link href={href} className={`${cls} text-on-surface hover:bg-surface-container-low`}>
-      {dir === "prev" && <ChevronLeft className="size-4" />}
-      {label}
-      {dir === "next" && <ChevronRight className="size-4" />}
-    </Link>
+      knowledgePoints={toBuckets(
+        kpRows.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
+      )}
+      typeCounts={typeRows.map((r) => ({ value: r.type, count: r._count._all }))}
+      difficultyCounts={difficultyRows.map((r) => ({ value: r.difficulty, count: r._count._all }))}
+      filterQuery={filterQuery}
+      filterType={filterType}
+      filterDifficulty={filterDifficulty}
+      filterUnit={filterUnit}
+      filterKnowledgePoint={filterKp}
+      page={safePage}
+      totalPages={totalPages}
+    />
   );
 }

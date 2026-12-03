@@ -2,10 +2,14 @@ import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { canReadPaper, getTeacherContext, subjectColorForName } from "@/lib/teacher-access";
-import { PaperDetailClient } from "@/components/teacher/papers/paper-detail-client";
+import { PaperDetailWorkspace } from "@/components/teacher/papers/paper-detail-workspace";
 import type { QType } from "@/lib/question";
 
-export default async function PaperDetailPage({
+export const metadata = {
+  title: "试卷详情 · 无锡旅游商贸助考宝",
+};
+
+export default async function TeacherPaperDetailPage({
   params,
 }: {
   params: Promise<{ id: string }>;
@@ -30,7 +34,7 @@ export default async function PaperDetailPage({
 
   const isOwner = paper.createdBy === teacher.id;
 
-  const [savedRecord, subjects, ownBanks, savedBankRows] = await Promise.all([
+  const [savedRecord, subjects, ownBanks, savedBankRows, teacherMeta] = await Promise.all([
     isOwner
       ? Promise.resolve(null)
       : prisma.teacherSavedPaper.findUnique({
@@ -73,6 +77,10 @@ export default async function PaperDetailPage({
           },
         })
       : Promise.resolve([]),
+    prisma.teacher.findUnique({
+      where: { id: teacher.id },
+      select: { name: true, username: true, isAdmin: true },
+    }),
   ]);
 
   const blueprint = paper.blueprint as { bankIds?: number[] } | null;
@@ -94,8 +102,11 @@ export default async function PaperDetailPage({
   ];
 
   return (
-    <PaperDetailClient
-      paper={{
+    <PaperDetailWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      initialPaper={{
         id: paper.id,
         name: paper.name,
         description: paper.description,
@@ -108,6 +119,7 @@ export default async function PaperDetailPage({
         publishedCount: paper._count.exams,
         blueprintBankIds,
         questions: paper.questions.map((q) => ({
+          clientKey: `pq-${q.id}`,
           id: q.id,
           sourceId: q.sourceId,
           sourceBankId: q.sourceBankId,

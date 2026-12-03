@@ -4,10 +4,10 @@
 
 ## 复用入口
 
-- [ui](ui) 提供按钮、输入、表格、对话框等基础组件；样式使用 [globals.css](../app/globals.css) 中的语义 token，类名合并使用 [utils.ts](../lib/utils.ts) 的 `cn`。
-- [teacher](teacher)、[student](student)、[admin](admin) 放各角色业务组件；[auth](auth) 放登录与退出交互。
-- 表单参考 [题目编辑](teacher/banks/question-form-dialog.tsx)；分步流程参考 [组卷向导](teacher/exams/create-exam-wizard.tsx)；题型与标签复用 [question.ts](../lib/question.ts)。
-- [providers.tsx](providers.tsx) 与 [ui/sonner.tsx](ui/sonner.tsx) 提供全局 Toast 容器，反馈沿用现有 Sonner 用法。
+- [arc](arc) 为教师端提供基础组件与动效令牌（搭配各业务目录的 CSS Modules）；[ui](ui) 与 [ResponsiveSidebar](layout/responsive-shell.tsx) 保留给 `/admin`、`/student` 与登录页使用（样式来自 [globals.css](../app/globals.css) 语义 token，类名合并使用 [utils.ts](../lib/utils.ts) 的 `cn`）。
+- [teacher](teacher)、[student](student)、[admin](admin) 放各角色业务组件；[auth](auth) 放登录与退出交互。教师端统一外壳与外观在 [shell](teacher/shell)，路由表在 [routes.ts](teacher/routes.ts)。
+- 表单参考 [题目编辑](teacher/bank-detail/question-form-content.tsx)；分步流程参考 [新建考试](teacher/exams/new-exam-workspace.tsx)；题型与标签复用 [question.ts](../lib/question.ts)。
+- 教师端统一使用 Arc `ToastStack`（由 [teacher-appearance.tsx](teacher/shell/teacher-appearance.tsx) 挂载）；`/admin` 与 `/student` 继续通过 [providers.tsx](providers.tsx) 与 [ui/sonner.tsx](ui/sonner.tsx) 提供 Sonner Toast。
 
 ## 修改要求
 
