@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>题库详情 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/bank-detail.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="banks"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <a class="back-link" href="./dir-2-v2.html"><span data-icon="chevronLeft"></span>返回题库管理</a>
+
+      <div class="bank-detail-banner" id="sharedBanner" hidden>
+        <div>
+          <strong>系部共享只读视图</strong> · 创建教师：<span id="sharedOwnerName"></span>（组卷与自主刷题可直接引用，修改需复制为个人副本）
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="button small outline" id="toggleSaveSharedBtn" type="button"></button>
+          <button class="button small primary" id="copyBankBtn" type="button"><span data-icon="copy"></span><span>复制为我的副本</span></button>
+        </div>
+      </div>
+
+      <header class="page-head" style="margin-bottom:18px">
+        <div style="min-width:0">
+          <div class="title-line">
+            <h1 id="bankTitle">题库名称</h1>
+            <span class="count-label" id="modeTag">所有者可编辑</span>
+          </div>
+          <div class="meta-strip" id="bankMetaStrip"></div>
+        </div>
+        <div class="page-actions" id="ownerActions">
+          <button class="button outline" id="downloadTplBtn" type="button"><span data-icon="download"></span><span>下载模板</span></button>
+          <button class="button outline" id="importQBtn" type="button"><span data-icon="upload"></span><span>导入题目</span></button>
+          <a class="button outline" id="composeFromBankBtn" href="./exam-create.html"><span data-icon="zap"></span><span>去组卷</span></a>
+          <button class="button primary" id="newQuestionBtn" type="button"><span data-icon="plus"></span><span class="new-label">新建题目</span></button>
+        </div>
+      </header>
+
+      <section class="q-toolbar" aria-label="题目搜索与多维筛选">
+        <label class="search-box" id="qSearchBox">
+          <span class="search-icon" data-icon="search"></span>
+          <span class="sr-only">搜索题干或解析</span>
+          <input id="qSearchInput" type="search" autocomplete="off" placeholder="搜索题干、选项或知识点（快捷键 /）">
+          <span class="search-hint" aria-hidden="true">/</span>
+          <button class="search-clear" id="qSearchClear" type="button" aria-label="清除搜索"><span data-icon="x"></span></button>
+        </label>
+        <select class="filter-select" id="filterUnit" aria-label="按单元筛选"><option value="">全部单元</option></select>
+        <select class="filter-select" id="filterKp" aria-label="按知识点筛选"><option value="">全部知识点</option></select>
+        <select class="filter-select" id="filterType" aria-label="按题型筛选">
+          <option value="">全部题型</option>
+          <option value="SINGLE_CHOICE">单选</option>
+          <option value="MULTIPLE_CHOICE">多选</option>
+          <option value="TRUE_FALSE">判断</option>
+          <option value="FILL_BLANK">填空</option>
+        </select>
+        <select class="filter-select" id="filterDiff" aria-label="按难度筛选">
+          <option value="">全部难度</option>
+          <option value="EASY">简单</option>
+          <option value="MEDIUM">中等</option>
+          <option value="HARD">困难</option>
+        </select>
+      </section>
+
+      <section class="section-card">
+        <div class="q-select-all-row" id="ownerBatchHeader">
+          <label class="q-select-all-label">
+            <input class="check-box" type="checkbox" id="selectPageCheckbox">
+            <span>全选本页题目</span>
+          </label>
+          <span id="filteredSummary">共 0 题</span>
+        </div>
+        <div class="q-list" id="questionList"></div>
+        <div class="empty-state" id="qEmptyState" hidden>
+          <div class="empty-icon"><span data-icon="search"></span></div>
+          <div class="empty-title">没有符合条件的题目</div>
+          <button class="button outline small" id="clearQFilters" type="button">清除筛选</button>
+        </div>
+        <div class="pagination" id="qPagination">
+          <div class="page-summary" id="qPageSummary"></div>
+          <div class="pager" id="qPager"></div>
+        </div>
+      </section>
+
+      <div class="batch-bar" id="batchBar" hidden>
+        <div class="batch-bar-info">已选中 <strong id="selectedCount">0</strong> 道题目</div>
+        <div class="batch-bar-actions">
+          <button class="button small outline" id="batchMetaBtn" type="button"><span data-icon="sliders"></span><span>批量修改单元/知识点/难度</span></button>
+          <button class="button small outline" id="batchDeleteBtn" type="button" style="color:var(--danger);border-color:#f3c4c0"><span data-icon="trash"></span><span>批量删除</span></button>
+          <button class="button small ghost" id="clearSelectionBtn" type="button">取消选择</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- 单题新建/编辑 -->
+<dialog id="questionDialog" style="width:min(540px, calc(100vw - 24px))">
+  <form id="questionForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title" id="questionDialogTitle">新建题目</h2>
+      <button class="dialog-close" type="button" data-close-dialog="questionDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field">
+          <label for="qTypeInput">题型</label>
+          <select id="qTypeInput">
+            <option value="SINGLE_CHOICE">单选</option>
+            <option value="MULTIPLE_CHOICE">多选</option>
+            <option value="TRUE_FALSE">判断</option>
+            <option value="FILL_BLANK">填空</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="qDiffInput">难度</label>
+          <select id="qDiffInput">
+            <option value="EASY">简单</option>
+            <option value="MEDIUM">中等</option>
+            <option value="HARD">困难</option>
+          </select>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field">
+          <label for="qUnitInput">教材单元</label>
+          <input id="qUnitInput" placeholder="例如：面团调制">
+        </div>
+        <div class="field">
+          <label for="qKpInput">知识点</label>
+          <input id="qKpInput" placeholder="例如：水调面团">
+        </div>
+      </div>
+      <div class="field">
+        <label for="qStemInput">题干（填空题请用 ____ 标空）</label>
+        <textarea id="qStemInput" rows="3" required placeholder="输入题目题干"></textarea>
+      </div>
+      <div class="field">
+        <label for="qAnswerInput">答案（保持数组契约，如 A 或 A,C 或 T 或 125||125g###0-4）</label>
+        <input id="qAnswerInput" required placeholder="单选填 A，多选填 A,B，判断填 T/F，填空按 ### 分空">
+      </div>
+      <div class="field">
+        <label for="qAnalysisInput">解析（可选）</label>
+        <textarea id="qAnalysisInput" rows="2" placeholder="输入参考解析"></textarea>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="questionDialog">取消</button>
+      <button class="button primary" type="submit">保存题目</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 批量修改维度 -->
+<dialog id="batchMetaDialog">
+  <form id="batchMetaForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">批量修改题目维度</h2>
+      <button class="dialog-close" type="button" data-close-dialog="batchMetaDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-note">留空表示保持所选题目原值不变；仅填需要批量覆盖的字段。</p>
+      <div class="field">
+        <label for="batchUnitInput">教材单元</label>
+        <input id="batchUnitInput" placeholder="输入新单元名称（留空不改）">
+      </div>
+      <div class="field">
+        <label for="batchKpInput">知识点</label>
+        <input id="batchKpInput" placeholder="输入新知识点名称（留空不改）">
+      </div>
+      <div class="field">
+        <label for="batchDiffInput">难度</label>
+        <select id="batchDiffInput">
+          <option value="">不修改</option>
+          <option value="EASY">简单</option>
+          <option value="MEDIUM">中等</option>
+          <option value="HARD">困难</option>
+        </select>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="batchMetaDialog">取消</button>
+      <button class="button primary" type="submit">应用修改</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script src="./assets/bank-detail.js?v=20261118-5"></script>
+</body>
+</html>

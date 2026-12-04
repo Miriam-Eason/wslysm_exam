@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { updateTeacherSchema } from "@/lib/validations/teacher";
+import { transferTeachersDepartment } from "@/lib/department-transfer";
 
 function parseId(idParam: string) {
   const id = Number(idParam);
@@ -32,16 +33,56 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return fail("FORBIDDEN", "不能取消自己的超管权限，请让另一位超管操作");
   }
 
-  const data: { name: string; isAdmin: boolean; passwordHash?: string } = {
-    name: parsed.data.name,
-    isAdmin: parsed.data.isAdmin,
-  };
-  if (parsed.data.password) {
-    data.passwordHash = await bcrypt.hash(parsed.data.password, 10);
+  if (parsed.data.departmentId != null) {
+    const dept = await prisma.department.findUnique({ where: { id: parsed.data.departmentId } });
+    if (!dept) return fail("NOT_FOUND", "所属系部不存在");
   }
 
-  const updated = await prisma.teacher.update({ where: { id }, data });
-  return ok({ id: updated.id, name: updated.name, isAdmin: updated.isAdmin });
+  const nextDeptId =
+    parsed.data.departmentId !== undefined ? parsed.data.departmentId : target.departmentId;
+  const departmentChanged =
+    parsed.data.departmentId !== undefined && parsed.data.departmentId !== target.departmentId;
+
+  const passwordHash = parsed.data.password
+    ? await bcrypt.hash(parsed.data.password, 10)
+    : undefined;
+
+  const result = await prisma.$transaction(async (tx) => {
+    const updated = await tx.teacher.update({
+      where: { id },
+      data: {
+        name: parsed.data.name,
+        isAdmin: parsed.data.isAdmin,
+        ...(passwordHash ? { passwordHash } : {}),
+        ...(departmentChanged ? {} : { departmentId: nextDeptId }),
+      },
+    });
+
+    let migratedBanks = 0;
+    let migratedPapers = 0;
+
+    if (departmentChanged) {
+      const transferRes = await transferTeachersDepartment(tx, {
+        teacherIds: [id],
+        departmentId: nextDeptId ?? null,
+        migrateResources: parsed.data.migrateResources,
+        operatorId: g.userId,
+      });
+      migratedBanks = transferRes.migratedBanks;
+      migratedPapers = transferRes.migratedPapers;
+    }
+
+    return {
+      id: updated.id,
+      name: updated.name,
+      isAdmin: updated.isAdmin,
+      departmentId: nextDeptId ?? null,
+      migratedBanks,
+      migratedPapers,
+    };
+  });
+
+  return ok(result);
 }
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -57,18 +98,17 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
   const target = await prisma.teacher.findUnique({ where: { id } });
   if (!target) return fail("NOT_FOUND", "教师不存在");
 
-  // Class.teacherId / QuestionBank.createdBy / Exam.createdBy 外键为 Restrict：
-  // 该教师创建过班级/题库/考试时禁止删除，需先转移或删除这些内容
-  const counts = await prisma.$transaction([
+  // Class.teacherId / QuestionBank.createdBy / Paper.createdBy / Exam.createdBy 外键为 Restrict
+  const [classCount, bankCount, paperCount, examCount] = await prisma.$transaction([
     prisma.class.count({ where: { teacherId: id } }),
     prisma.questionBank.count({ where: { createdBy: id } }),
+    prisma.paper.count({ where: { createdBy: id } }),
     prisma.exam.count({ where: { createdBy: id } }),
   ]);
-  const [classCount, bankCount, examCount] = counts;
-  if (classCount > 0 || bankCount > 0 || examCount > 0) {
+  if (classCount > 0 || bankCount > 0 || paperCount > 0 || examCount > 0) {
     return fail(
       "CONFLICT",
-      `该教师创建过 ${classCount} 个班级 / ${bankCount} 个题库 / ${examCount} 场考试，需先转移或清理后才能删除`,
+      `该教师创建过 ${classCount} 个班级 / ${bankCount} 个题库 / ${paperCount} 份试卷 / ${examCount} 场考试，需先转移或清理后才能删除`,
     );
   }
 

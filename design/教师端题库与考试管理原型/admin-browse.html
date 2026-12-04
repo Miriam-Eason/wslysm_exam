@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>全校数据浏览 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="admin" data-active="browse"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>全校数据浏览</h1>
+          <span class="count-label">只读审计视图 · 支持跨系部与科目检索</span>
+        </div>
+      </header>
+
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px">
+        <div class="tab-pills" id="browseTabs" role="tablist">
+          <button class="tab-pill active" type="button" data-table="classes">班级</button>
+          <button class="tab-pill" type="button" data-table="banks">题库</button>
+          <button class="tab-pill" type="button" data-table="papers">试卷</button>
+          <button class="tab-pill" type="button" data-table="exams">考试与练习</button>
+        </div>
+        <span class="count-label" id="browseResultCount"></span>
+      </div>
+
+      <section class="filter-bar">
+        <label class="search-box" style="min-width:220px;flex:1">
+          <span class="search-icon" data-icon="search"></span>
+          <input id="browseSearch" type="search" placeholder="搜索名称、创建教师或科目（/）">
+        </label>
+        <select class="filter-select" id="browseDeptFilter" aria-label="按系部筛选" style="height:42px"></select>
+        <select class="filter-select" id="browseSubjectFilter" aria-label="按科目筛选" style="height:42px"></select>
+      </section>
+
+      <section class="section-card">
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead id="browseHead"></thead>
+            <tbody id="browseBody"></tbody>
+          </table>
+        </div>
+        <div class="pagination" id="browsePagination">
+          <div class="page-summary" id="browsePageSummary"></div>
+          <div class="pager" id="browsePager"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="browseDetailDialog" style="width:min(620px, calc(100vw - 24px))">
+  <div class="dialog-head">
+    <div>
+      <h2 class="dialog-title" id="bdTitle">审计详情</h2>
+      <div style="font-size:12px;color:var(--muted)" id="bdSub"></div>
+    </div>
+    <button class="dialog-close" type="button" data-close-dialog="browseDetailDialog" aria-label="关闭"><span data-icon="x"></span></button>
+  </div>
+  <div class="dialog-body" id="bdBody"></div>
+  <div class="dialog-footer">
+    <a class="button primary" id="bdActionBtn" href="#" hidden>在教师端查看</a>
+    <button class="button outline" type="button" data-close-dialog="browseDetailDialog">关闭</button>
+  </div>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const {
+    escapeHtml,
+    normalize,
+    pageItems,
+    pageNumbers,
+    icon,
+  } = window.DEMO;
+  const { statusOf } = window.EXAM_DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const teacherClasses = storeState.classes;
+  const departments = storeState.departments;
+  const subjects = STORE.getKnownSubjects();
+  const exams = storeState.exams;
+  function classNames(e) {
+    return (e.classIds || []).map((id) => (teacherClasses.find((c) => c.id === id) || { name: `班级#${id}` }).name);
+  }
+  const { initShell, openModal, subjectChipHtml } = window.STAGE_SHELL;
+  initShell();
+
+  let table = new URLSearchParams(window.location.search).get("table") || "classes";
+  if (!["classes", "banks", "papers", "exams"].includes(table)) table = "classes";
+  let query = "";
+  let deptFilter = "";
+  let subjectFilter = "";
+  let page = 1;
+  const pageSize = 12;
+
+  const deptSel = document.getElementById("browseDeptFilter");
+  deptSel.innerHTML = '<option value="">全部系部</option>' + departments.map((d) => `<option value="${escapeHtml(d.name)}">${escapeHtml(d.name)}</option>`).join("");
+  const subSel = document.getElementById("browseSubjectFilter");
+  subSel.innerHTML = '<option value="">全部科目</option>' + subjects.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join("");
+
+  const allBanks = [...storeState.ownBanks, ...storeState.sharedBanks];
+  const allPapers = [...storeState.ownPapers, ...storeState.sharedPapers];
+
+  function render() {
+    document.querySelectorAll("[data-table]").forEach((b) => b.classList.toggle("active", b.dataset.table === table));
+    deptSel.style.display = table === "classes" ? "none" : "";
+    subSel.style.display = table === "classes" ? "none" : "";
+
+    const qn = normalize(query);
+    let headHtml = "";
+    let rows = [];
+
+    if (table === "classes") {
+      headHtml = "<tr><th>ID</th><th>班级名称</th><th>创建教师</th><th>学生人数</th><th>创建时间</th><th class=\"actions-cell\">操作</th></tr>";
+      rows = teacherClasses
+        .filter((c) => !qn || normalize(`${c.name} ${c.creatorName}`).includes(qn))
+        .map((c) => {
+          const stuLen = STORE.getRoster(c.id).length;
+          return `
+          <tr>
+            <td class="num">${c.id}</td>
+            <td style="font-weight:650">${escapeHtml(c.name)}</td>
+            <td>${escapeHtml(c.creatorName)}</td>
+            <td class="num">${stuLen} 人</td>
+            <td class="num">${escapeHtml(c.createdAt || "2024-09-01")}</td>
+            <td class="actions-cell"><button class="button small outline" type="button" data-browse-detail="classes:${c.id}">查看详情</button></td>
+          </tr>
+        `;
+        });
+    } else if (table === "banks") {
+      headHtml = "<tr><th>ID</th><th>题库名称</th><th>所属系部</th><th>科目</th><th>创建教师</th><th>可见性</th><th>题目数</th><th class=\"actions-cell\">操作</th></tr>";
+      rows = allBanks
+        .filter((b) => {
+          if (deptFilter && (b.department || "酒店管理系") !== deptFilter) return false;
+          if (subjectFilter && b.subject !== subjectFilter) return false;
+          return !qn || normalize(`${b.name} ${b.subject} ${b.ownerName}`).includes(qn);
+        })
+        .map((b) => `
+          <tr>
+            <td class="num">${b.id}</td>
+            <td style="font-weight:650">${escapeHtml(b.name)}</td>
+            <td>${escapeHtml(b.department || "酒店管理系")}</td>
+            <td>${subjectChipHtml(b.subject)}</td>
+            <td>${escapeHtml(b.ownerName)}</td>
+            <td><span class="pill-badge ${b.visibility === "PRIVATE" ? "priv" : "dept"}">${b.visibility === "PRIVATE" ? "私有" : "本系共享"}</span></td>
+            <td class="num">${b.questionCount}</td>
+            <td class="actions-cell"><button class="button small outline" type="button" data-browse-detail="banks:${b.id}">样题审计</button></td>
+          </tr>
+        `);
+    } else if (table === "papers") {
+      headHtml = "<tr><th>ID</th><th>试卷名称</th><th>所属系部</th><th>科目</th><th>创建教师</th><th>题数 / 满分</th><th>发布次数</th><th class=\"actions-cell\">操作</th></tr>";
+      rows = allPapers
+        .filter((p) => {
+          if (deptFilter && p.department !== deptFilter) return false;
+          if (subjectFilter && p.subject !== subjectFilter) return false;
+          return !qn || normalize(`${p.name} ${p.subject} ${p.ownerName}`).includes(qn);
+        })
+        .map((p) => `
+          <tr>
+            <td class="num">${p.id}</td>
+            <td style="font-weight:650">${escapeHtml(p.name)}</td>
+            <td>${escapeHtml(p.department)}</td>
+            <td>${subjectChipHtml(p.subject)}</td>
+            <td>${escapeHtml(p.ownerName)}</td>
+            <td class="num">${p.questionCount} 题 / ${p.totalScore} 分</td>
+            <td class="num">${p.publishedCount} 场</td>
+            <td class="actions-cell"><button class="button small outline" type="button" data-browse-detail="papers:${p.id}">结构预览</button></td>
+          </tr>
+        `);
+    } else {
+      headHtml = "<tr><th>ID</th><th>考试/练习名称</th><th>科目</th><th>类型</th><th>班级</th><th>作答人数</th><th>状态</th><th class=\"actions-cell\">操作</th></tr>";
+      rows = exams
+        .filter((e) => {
+          if (deptFilter && deptFilter !== "酒店管理系") return false;
+          if (subjectFilter && e.subject !== subjectFilter) return false;
+          return !qn || normalize(`${e.name} ${e.subject} ${classNames(e).join(" ")}`).includes(qn);
+        })
+        .map((e) => {
+          const st = statusOf(e);
+          const stText = { active: "进行中", expired: "已截止", archived: "已下架" }[st];
+          const stCls = { active: "success", expired: "danger", archived: "priv" }[st];
+          return `
+            <tr>
+              <td class="num">${e.id}</td>
+              <td style="font-weight:650">${escapeHtml(e.name)}</td>
+              <td>${subjectChipHtml(e.subject)}</td>
+              <td><span class="pill-badge ${e.type === "EXAM" ? "danger" : "primary"}">${e.type === "EXAM" ? "考试" : "练习"}</span></td>
+              <td>${escapeHtml(classNames(e).join("、"))}</td>
+              <td class="num">${e.attemptCount}</td>
+              <td><span class="pill-badge ${stCls}">${stText}</span></td>
+              <td class="actions-cell"><button class="button small outline" type="button" data-browse-detail="exams:${e.id}">快照摘要</button></td>
+            </tr>
+          `;
+        });
+    }
+
+    const paging = pageItems(rows.length, page, pageSize);
+    page = paging.current;
+    const visible = rows.slice(paging.start, paging.end);
+
+    document.getElementById("browseResultCount").textContent = `共 ${rows.length} 条（只读）`;
+    document.getElementById("browseHead").innerHTML = headHtml;
+    document.getElementById("browseBody").innerHTML = visible.length
+      ? visible.join("")
+      : '<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--muted)">暂无匹配数据</td></tr>';
+
+    document.getElementById("browsePagination").style.display = rows.length ? "flex" : "none";
+    document.getElementById("browsePageSummary").textContent = rows.length ? `第 ${paging.current} / ${paging.totalPages} 页 · 共 ${rows.length} 条` : "";
+    document.getElementById("browsePager").innerHTML = rows.length <= pageSize ? "" : `
+      <button class="page-button" type="button" data-page="${paging.current - 1}" ${paging.current === 1 ? "disabled" : ""}>${icon("chevronLeft", 16)}</button>
+      ${pageNumbers(paging.current, paging.totalPages).map((item) => item === "…"
+        ? '<span class="page-gap">…</span>'
+        : `<button class="page-button${item === paging.current ? " active" : ""}" type="button" data-page="${item}">${item}</button>`
+      ).join("")}
+      <button class="page-button" type="button" data-page="${paging.current + 1}" ${paging.current === paging.totalPages ? "disabled" : ""}>${icon("chevronRight", 16)}</button>
+    `;
+  }
+
+  document.getElementById("browseTabs").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-table]");
+    if (!btn) return;
+    table = btn.dataset.table;
+    page = 1;
+    render();
+  });
+  document.getElementById("browseSearch").addEventListener("input", (e) => { query = e.target.value; page = 1; render(); });
+  deptSel.addEventListener("change", (e) => { deptFilter = e.target.value; page = 1; render(); });
+  subSel.addEventListener("change", (e) => { subjectFilter = e.target.value; page = 1; render(); });
+  document.getElementById("browseBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-browse-detail]");
+    if (!btn) return;
+    const [kind, rawId] = btn.dataset.browseDetail.split(":");
+    const id = Number(rawId);
+    const titleEl = document.getElementById("bdTitle");
+    const subEl = document.getElementById("bdSub");
+    const bodyEl = document.getElementById("bdBody");
+    const actionBtn = document.getElementById("bdActionBtn");
+    actionBtn.hidden = false;
+
+    if (kind === "classes") {
+      const c = teacherClasses.find((x) => x.id === id);
+      if (!c) return;
+      const fullRoster = STORE.getRoster(c.id);
+      const roster = fullRoster.slice(0, 8);
+      titleEl.textContent = c.name;
+      subEl.textContent = `创建教师：${c.creatorName} · 共 ${fullRoster.length} 名学生 · 授课教师：${(c.coTeachers || [c.creatorName]).join("、")}`;
+      bodyEl.innerHTML = roster.map((s) => `
+        <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--surface-high);font-size:13px">
+          <span><strong style="margin-right:8px">${escapeHtml(s.name)}</strong><span style="color:var(--muted)">${escapeHtml(s.studentNo)}</span></span>
+          <span style="color:var(--muted)">已作答 ${s.attemptCount} 次 · 均分 ${s.avgScore}</span>
+        </div>
+      `).join("") + `<p class="dialog-note" style="margin-top:10px">展示前 ${roster.length} 名学籍摘要。</p>`;
+      actionBtn.textContent = "在教师端查看班级";
+      actionBtn.href = "./teacher-classes.html";
+    } else if (kind === "banks") {
+      const b = allBanks.find((x) => x.id === id);
+      if (!b) return;
+      const qs = STORE.ensureBankQuestions(b.id);
+      titleEl.textContent = b.name;
+      subEl.textContent = `${b.department || "酒店管理系"} · ${b.subject} · 创建人 ${b.ownerName} · ${b.questionCount} 道题`;
+      bodyEl.innerHTML = qs.slice(0, 4).map((q, idx) => `
+        <div style="padding:10px;border-radius:10px;background:var(--surface-low);margin-bottom:8px;font-size:13px">
+          <div style="color:var(--muted);font-size:11px;margin-bottom:4px">样题 ${idx + 1} · ${escapeHtml(q.unit || "基础模块")} / ${escapeHtml(q.knowledgePoint || q.kp || "核心要点")}</div>
+          <div style="font-weight:600">${escapeHtml(q.stem)}</div>
+        </div>
+      `).join("");
+      actionBtn.textContent = "在教师端打开题库";
+      actionBtn.href = `./bank-detail.html?id=${b.id}${b.origin === "shared" ? "&scope=shared" : ""}`;
+    } else if (kind === "papers") {
+      const p = allPapers.find((x) => x.id === id);
+      if (!p) return;
+      const qs = STORE.ensurePaperQuestions(p);
+      titleEl.textContent = p.name;
+      subEl.textContent = `${p.department || "酒店管理系"} · ${p.subject} · ${p.questionCount} 题 · 满分 ${p.totalScore} 分 · 已发布 ${p.publishedCount} 场`;
+      bodyEl.innerHTML = `
+        <p style="margin:0 0 10px;font-size:13px;color:var(--muted)">${escapeHtml(p.description || "标准固定结构试卷，支持跨教师引用与一卷多发。")}</p>
+        <div style="padding:12px;border-radius:10px;background:var(--surface-low);font-size:13px;margin-bottom:10px">
+          <strong>组卷来源题库：</strong>${escapeHtml((p.blueprint?.bankNames || ["示例章节题库"]).join("、"))}
+        </div>
+        ${qs.slice(0, 3).map((q, idx) => `<div style="font-size:12.5px;padding:6px 0;border-bottom:1px solid var(--surface-high)">${idx + 1}. ${escapeHtml(q.stem)}</div>`).join("")}
+      `;
+      actionBtn.textContent = "在教师端查看试卷";
+      actionBtn.href = `./paper-detail.html?id=${p.id}${p.origin === "shared" ? "&scope=shared" : ""}`;
+    } else {
+      const ex = exams.find((x) => x.id === id);
+      if (!ex) return;
+      titleEl.textContent = ex.name;
+      subEl.textContent = `${ex.subject} · 班级 ${classNames(ex).join("、")} · ${ex.questionCount} 题 · 已交 ${ex.attemptCount} 人`;
+      bodyEl.innerHTML = `
+        <div style="padding:12px;border-radius:10px;background:var(--surface-low);font-size:13px;line-height:1.7">
+          <div>类型：<strong>${ex.type === "EXAM" ? "正式考试" : "平时练习"}</strong></div>
+          <div>截止时间：${ex.deadline ? new Date(ex.deadline).toLocaleString("zh-CN") : "不限"}</div>
+          <div>当前状态：${{ active: "进行中", expired: "已截止", archived: "已下架" }[statusOf(ex)]}</div>
+        </div>
+      `;
+      actionBtn.textContent = "在教师端查看统计";
+      actionBtn.href = `./exam-stats.html?id=${ex.id}`;
+    }
+    openModal(document.getElementById("browseDetailDialog"));
+  });
+
+  document.getElementById("browsePager").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-page]");
+    if (btn) { page = Number(btn.dataset.page); render(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+      e.preventDefault();
+      document.getElementById("browseSearch").focus();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

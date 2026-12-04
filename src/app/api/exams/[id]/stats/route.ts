@@ -6,7 +6,7 @@ import { requireApiRole } from "@/lib/auth-guard";
 import { getExamStats } from "@/lib/stats";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const g = await requireApiRole("teacher");
@@ -17,10 +17,35 @@ export async function GET(
 
   const exam = await prisma.exam.findFirst({
     where: { id: examId, createdBy: g.userId },
-    select: { id: true },
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      deadline: true,
+      closedAt: true,
+      deletedAt: true,
+    },
   });
   if (!exam) return fail("NOT_FOUND", "考试不存在或无权访问");
 
-  const stats = await getExamStats(examId);
-  return ok(stats);
+  const classParam = req.nextUrl.searchParams.get("classId");
+  const classId = classParam ? Number(classParam) : null;
+  const wrongOnly = req.nextUrl.searchParams.get("wrongOnly") === "1";
+  const stats = await getExamStats(
+    examId,
+    classId && Number.isInteger(classId) ? classId : null,
+    { wrongOnly },
+  );
+  return ok({
+    ...stats,
+    examMeta: {
+      id: exam.id,
+      name: exam.name,
+      type: exam.type as "EXAM" | "PRACTICE",
+      deadline: exam.deadline?.toISOString() ?? null,
+      closedAt: exam.closedAt?.toISOString() ?? null,
+      isArchived: Boolean(exam.deletedAt),
+      serverNowIso: new Date().toISOString(),
+    },
+  });
 }

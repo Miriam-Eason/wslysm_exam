@@ -14,27 +14,82 @@ interface WrongQuestionItem {
 interface ExamGroup {
   examId: number;
   examName: string;
+  subjectId: number | null;
+  subjectKey: string;
+  subjectName: string;
+  subjectColor: string;
   questions: WrongQuestionItem[];
 }
+
+interface SubjectOption {
+  key: string;
+  name: string;
+  color: string;
+  count: number;
+}
+
+type StatusFilter = "all" | "pending" | "mastered";
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function WrongQuestionsPage() {
   const [groups, setGroups] = useState<ExamGroup[]>([]);
+  const [subjectOptions, setSubjectOptions] = useState<SubjectOption[]>([]);
+  const [selectedSubject, setSelectedSubject] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    fetch("/api/student/wrong-questions")
+    let active = true;
+    const params = new URLSearchParams();
+    if (selectedSubject !== "all") params.set("subjectId", selectedSubject);
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    const qs = params.toString();
+
+    fetch(`/api/student/wrong-questions${qs ? `?${qs}` : ""}`)
       .then((r) => r.json())
       .then((json) => {
-        if (json.ok) setGroups(json.data);
-        else setError(json.error?.message ?? "加载失败");
+        if (!active) return;
+        if (!json.ok) {
+          setError(json.error?.message ?? "加载失败");
+          return;
+        }
+        const list = json.data as ExamGroup[];
+        setGroups(list);
+
+        if (selectedSubject === "all" && statusFilter === "all") {
+          const map = new Map<string, SubjectOption>();
+          for (const g of list) {
+            const cur = map.get(g.subjectKey);
+            if (cur) {
+              cur.count += g.questions.length;
+            } else {
+              map.set(g.subjectKey, {
+                key: g.subjectKey,
+                name: g.subjectName,
+                color: g.subjectColor,
+                count: g.questions.length,
+              });
+            }
+          }
+          setSubjectOptions(
+            Array.from(map.values()).sort((a, b) => b.count - a.count),
+          );
+        }
       })
-      .catch(() => setError("网络错误，请重试"))
-      .finally(() => setLoading(false));
-  }, []);
+      .catch(() => {
+        if (active) setError("网络错误，请重试");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedSubject, statusFilter]);
 
   const totalWrong = groups.reduce((s, g) => s + g.questions.length, 0);
 
@@ -61,6 +116,95 @@ export default function WrongQuestionsPage() {
             </span>
           )}
         </div>
+
+        {/* 筛选栏：掌握状态 + 科目切片 */}
+        {(subjectOptions.length > 0 || !loading) && (
+          <div className="flex flex-col gap-2 px-4 pb-3">
+            {/* 掌握状态筛选 */}
+            <div className="flex gap-1 rounded-2xl bg-surface-container-highest/65 p-1">
+              {(
+                [
+                  { key: "all", label: "全部" },
+                  { key: "pending", label: "待订正" },
+                  { key: "mastered", label: "已掌握" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setStatusFilter(tab.key);
+                  }}
+                  className="flex-1 rounded-xl py-1.5 text-[12.5px] font-semibold transition"
+                  style={{
+                    background: statusFilter === tab.key ? "#fff" : "transparent",
+                    color: statusFilter === tab.key ? "#181c23" : "#575f66",
+                    boxShadow:
+                      statusFilter === tab.key
+                        ? "0 1px 4px rgba(0,0,0,0.08)"
+                        : "none",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {/* 科目胶囊筛选 */}
+            {subjectOptions.length > 1 && (
+              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoading(true);
+                    setSelectedSubject("all");
+                  }}
+                  className="flex-shrink-0 rounded-full px-3 py-1 text-[12px] font-medium transition"
+                  style={{
+                    background:
+                      selectedSubject === "all"
+                        ? "#007aff"
+                        : "rgba(255,255,255,0.78)",
+                    color: selectedSubject === "all" ? "#fff" : "#575f66",
+                    border:
+                      selectedSubject === "all"
+                        ? "1px solid #007aff"
+                        : "1px solid rgba(193,198,215,0.4)",
+                  }}
+                >
+                  全部科目
+                </button>
+                {subjectOptions.map((sub) => {
+                  const active = selectedSubject === sub.key;
+                  return (
+                    <button
+                      key={sub.key}
+                      type="button"
+                      onClick={() => {
+                        setLoading(true);
+                        setSelectedSubject(sub.key);
+                      }}
+                      className="flex flex-shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-medium transition"
+                      style={{
+                        background: active
+                          ? sub.color
+                          : "rgba(255,255,255,0.78)",
+                        color: active ? "#fff" : "#575f66",
+                        border: active
+                          ? `1px solid ${sub.color}`
+                          : "1px solid rgba(193,198,215,0.4)",
+                      }}
+                    >
+                      <span>{sub.name}</span>
+                      <span className="opacity-80">{sub.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </header>
 
       {/* Content */}
@@ -70,7 +214,9 @@ export default function WrongQuestionsPage() {
         ) : error ? (
           <ErrorState message={error} />
         ) : totalWrong === 0 ? (
-          <EmptyState />
+          <EmptyState
+            filtered={selectedSubject !== "all" || statusFilter !== "all"}
+          />
         ) : (
           <div className="flex flex-col gap-3">
             {groups.map((group) => (
@@ -115,6 +261,17 @@ function ExamGroupCard({
       }}
     >
       <div className="min-w-0 flex-1">
+        <div className="mb-1 flex items-center gap-1.5">
+          <span
+            className="inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium"
+            style={{
+              background: `${group.subjectColor}16`,
+              color: group.subjectColor,
+            }}
+          >
+            {group.subjectName}
+          </span>
+        </div>
         <p className="truncate text-[16px] font-semibold text-on-surface">
           {group.examName}
         </p>
@@ -161,7 +318,7 @@ function LoadingSkeleton() {
   );
 }
 
-function EmptyState() {
+function EmptyState({ filtered }: { filtered: boolean }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 pt-24 text-center">
       <div
@@ -171,8 +328,12 @@ function EmptyState() {
         🎉
       </div>
       <div>
-        <p className="text-[20px] font-semibold text-on-surface">太棒了！</p>
-        <p className="mt-1.5 text-[14px] text-secondary">暂无错题，继续保持！</p>
+        <p className="text-[20px] font-semibold text-on-surface">
+          {filtered ? "当前筛选下暂无错题" : "太棒了！"}
+        </p>
+        <p className="mt-1.5 text-[14px] text-secondary">
+          {filtered ? "试试切换科目或全部状态" : "暂无错题，继续保持！"}
+        </p>
       </div>
     </div>
   );

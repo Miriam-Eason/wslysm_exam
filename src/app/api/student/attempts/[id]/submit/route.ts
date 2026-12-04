@@ -3,11 +3,17 @@
 // → upsert WrongQuestion → 返回总分
 import type { NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
-import { gradeQuestion } from "@/lib/grading";
+import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToCanonical,
+} from "@/lib/exam-shuffle";
+import {
+  gradeAndSubmitAttemptInTx,
+  isExamClosedForSubmit,
+} from "@/lib/exam-lifecycle";
 import type { QuestionType } from "@prisma/client";
 
 const submitSchema = z.object({
@@ -37,12 +43,40 @@ export async function POST(
   }
   const { answers, elapsedSec } = parsed.data;
 
-  // 1. 校验 attempt 归属 + 状态
+  // 1. 校验 attempt 归属 + 状态 + 考试运行状态
   const attempt = await prisma.attempt.findFirst({
-    where: { id: attemptId, studentId, status: "IN_PROGRESS" },
-    select: { id: true, examId: true },
+    where: { id: attemptId, studentId },
+    select: {
+      id: true,
+      examId: true,
+      status: true,
+      exam: {
+        select: {
+          deletedAt: true,
+          closedAt: true,
+          deadline: true,
+          shuffleOptions: true,
+        },
+      },
+    },
   });
-  if (!attempt) return fail("NOT_FOUND", "作答不存在或已提交");
+  if (!attempt) return fail("NOT_FOUND", "作答不存在");
+  if (attempt.status === "SUBMITTED") {
+    return fail("CONFLICT", "该作答已提交", {
+      reason: "ATTEMPT_ALREADY_SUBMITTED",
+      attemptId: attempt.id,
+    });
+  }
+  if (attempt.exam.deletedAt !== null) {
+    return fail("FORBIDDEN", "该考试已下架", { reason: "EXAM_DELETED" });
+  }
+  if (isExamClosedForSubmit(attempt.exam, new Date())) {
+    return fail(
+      "FORBIDDEN",
+      attempt.exam.closedAt ? "当前考试已结束，暂不可交卷" : "该考试已截止，无法交卷",
+      { reason: "EXAM_CLOSED" },
+    );
+  }
 
   // 2. 获取试卷所有题目（含 answer，仅服务端使用）
   const examQuestions = await prisma.examQuestion.findMany({
@@ -50,111 +84,62 @@ export async function POST(
     select: {
       id: true,
       type: true,
+      options: true,
       answer: true,
       score: true,
     },
   });
-  // 3. 构建 answers map（含未作答的空）
-  const answersMap = new Map(
+
+  // 3. 构建 answers map（含未作答的空；随机选项时将展示 key 还原为原题规范 key）
+  const rawAnswersMap = new Map(
     answers.map((a) => [a.examQuestionId, a.chosen]),
   );
-
-  // 4. 逐题判分
-  type GradedItem = {
-    examQuestionId: number;
-    chosen: unknown;
-    isCorrect: boolean;
-    scoreGot: number;
-  };
-  const graded: GradedItem[] = [];
-  let totalScore = 0;
-
-  for (const eq of examQuestions) {
-    const chosen = answersMap.get(eq.id) ?? null;
-    const isCorrect = gradeQuestion(
-      eq.type as QuestionType,
-      eq.answer,
-      chosen,
-    );
-    const scoreGot = isCorrect ? eq.score : 0;
-    totalScore += scoreGot;
-    graded.push({
-      examQuestionId: eq.id,
-      chosen,
-      isCorrect,
-      scoreGot,
-    });
+  const answersMap = new Map<number, unknown>();
+  for (const q of examQuestions) {
+    if (!rawAnswersMap.has(q.id)) continue;
+    const rawChosen = rawAnswersMap.get(q.id);
+    if (attempt.exam.shuffleOptions && rawChosen != null) {
+      const mapping = buildOptionShuffleMapping(q.options, q.id, attemptId, true);
+      answersMap.set(
+        q.id,
+        mapChoiceKeysToCanonical(q.type, rawChosen, mapping.displayToCanonical),
+      );
+    } else {
+      answersMap.set(q.id, rawChosen);
+    }
   }
 
-  // 5. 事务：写 AnswerItem + 更新 Attempt + upsert WrongQuestion
-  await prisma.$transaction(async (tx) => {
-    // 删除旧草稿并重写（确保判分结果覆盖）
-    await tx.answerItem.deleteMany({ where: { attemptId } });
-    await tx.answerItem.createMany({
-      data: graded.map((g) => ({
-        attemptId,
-        examQuestionId: g.examQuestionId,
-        chosen: (g.chosen ?? Prisma.JsonNull) as Prisma.InputJsonValue,
-        isCorrect: g.isCorrect,
-        scoreGot: g.scoreGot,
+  // 4. 原子抢占判分并提交
+  const submittedAt = new Date();
+  const result = await prisma.$transaction((tx) =>
+    gradeAndSubmitAttemptInTx(tx, {
+      attemptId,
+      studentId,
+      examQuestions: examQuestions.map((q) => ({
+        id: q.id,
+        type: q.type as QuestionType,
+        answer: q.answer,
+        score: q.score,
       })),
-    });
+      answersMap,
+      elapsedSec,
+      submittedAt,
+    }),
+  );
 
-    await tx.attempt.update({
-      where: { id: attemptId },
-      data: {
-        status: "SUBMITTED",
-        score: totalScore,
-        elapsedSec,
-        submittedAt: new Date(),
-        lastSavedAt: new Date(),
-      },
+  if (!result.submitted) {
+    return fail("CONFLICT", "该作答已提交", {
+      reason: "ATTEMPT_ALREADY_SUBMITTED",
+      attemptId,
     });
-
-    // upsert WrongQuestion（错题本）
-    for (const g of graded) {
-      if (!g.isCorrect && g.chosen !== null) {
-        await tx.wrongQuestion.upsert({
-          where: {
-            studentId_examQuestionId: {
-              studentId,
-              examQuestionId: g.examQuestionId,
-            },
-          },
-          create: {
-            studentId,
-            examQuestionId: g.examQuestionId,
-            redoCount: 0,
-            lastResult: false,
-          },
-          update: {
-            lastResult: false,
-            updatedAt: new Date(),
-          },
-        });
-      } else if (g.isCorrect) {
-        // 答对：更新错题本标记（若存在）
-        await tx.wrongQuestion
-          .update({
-            where: {
-              studentId_examQuestionId: {
-                studentId,
-                examQuestionId: g.examQuestionId,
-              },
-            },
-            data: { lastResult: true, updatedAt: new Date() },
-          })
-          .catch(() => {}); // 若没有错题记录则忽略
-      }
-    }
-  });
+  }
 
   const maxScore = examQuestions.reduce((s, q) => s + q.score, 0);
 
   return ok({
-    score: totalScore,
+    score: result.totalScore,
     maxScore,
-    correctCount: graded.filter((g) => g.isCorrect).length,
-    totalCount: graded.length,
+    correctCount: result.correctCount,
+    totalCount: result.totalCount,
   });
 }

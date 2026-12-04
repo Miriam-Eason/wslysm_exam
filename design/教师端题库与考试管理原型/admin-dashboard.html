@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>超管控制台 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="admin" data-active="dashboard"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>超管控制台</h1>
+          <span class="count-label">全校组织、科目字典与账号治理</span>
+        </div>
+        <div class="page-actions">
+          <a class="button outline" href="./admin-departments.html"><span data-icon="building"></span><span>系部与科目</span></a>
+          <a class="button primary" href="./admin-teachers.html"><span data-icon="graduation"></span><span class="new-label">教师管理</span></a>
+        </div>
+      </header>
+
+      <section class="kpi-cards-5" aria-label="全校指标">
+        <a class="dash-card" href="./admin-departments.html">
+          <div class="dash-card-top"><span class="dash-card-icon purple"><span data-icon="building" data-icon-size="18"></span></span><span data-icon="arrow"></span></div>
+          <div class="dash-card-val" id="admKpiDeptVal">3</div>
+          <div class="dash-card-label">校内系部</div>
+          <div class="dash-card-sub" id="admKpiDeptSub">覆盖 8 个标准科目</div>
+        </a>
+        <a class="dash-card" href="./admin-teachers.html">
+          <div class="dash-card-top"><span class="dash-card-icon"><span data-icon="graduation" data-icon-size="18"></span></span><span data-icon="arrow"></span></div>
+          <div class="dash-card-val" id="admKpiTeacherVal">24</div>
+          <div class="dash-card-label">教师账号</div>
+          <div class="dash-card-sub">支持批量系部划转</div>
+        </a>
+        <a class="dash-card" href="./admin-students.html">
+          <div class="dash-card-top"><span class="dash-card-icon teal"><span data-icon="users" data-icon-size="18"></span></span><span data-icon="arrow"></span></div>
+          <div class="dash-card-val" id="admKpiStuVal">410</div>
+          <div class="dash-card-label">学生账号</div>
+          <div class="dash-card-sub" id="admKpiStuSub">12 个行政/教学班</div>
+        </a>
+        <a class="dash-card" href="./admin-browse.html?table=banks">
+          <div class="dash-card-top"><span class="dash-card-icon amber"><span data-icon="book" data-icon-size="18"></span></span><span data-icon="arrow"></span></div>
+          <div class="dash-card-val" id="admKpiBankVal">225 / 13</div>
+          <div class="dash-card-label">全校题库 / 试卷</div>
+          <div class="dash-card-sub" id="admKpiBankSub">支持审计与详情穿透</div>
+        </a>
+        <a class="dash-card" href="./admin-browse.html?table=exams">
+          <div class="dash-card-top"><span class="dash-card-icon"><span data-icon="file" data-icon-size="18"></span></span><span data-icon="arrow"></span></div>
+          <div class="dash-card-val" id="admKpiExamVal">182</div>
+          <div class="dash-card-label">全校考试 / 练习</div>
+          <div class="dash-card-sub" id="admKpiExamSub">实时同步作答记录</div>
+        </a>
+      </section>
+
+      <section class="section-card" style="margin-top:20px">
+        <div class="section-card-head">
+          <h2>各系部教学资源分布</h2>
+          <a href="./admin-departments.html" style="color:var(--primary-deep);font-size:13px;font-weight:650">治理系部与合并科目 →</a>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>系部名称</th>
+                <th>教师人数</th>
+                <th>科目字典数</th>
+                <th>题库数</th>
+                <th>标准试卷数</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="deptOverviewBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { escapeHtml } = window.DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  window.STAGE_SHELL.initShell();
+
+  const depts = storeState.departments;
+  const subs = storeState.adminSubjects;
+  const allBanksCount = storeState.ownBanks.length + storeState.sharedBanks.length;
+  const allPapersCount = storeState.ownPapers.length + storeState.sharedPapers.length;
+  const qSum = [...storeState.ownBanks, ...storeState.sharedBanks].reduce((s, b) => s + (b.count || 0), 0);
+  const attemptsSum = storeState.exams.reduce((s, e) => s + (e.attemptCount || 0), 0);
+
+  document.getElementById("admKpiDeptVal").textContent = String(depts.length);
+  document.getElementById("admKpiDeptSub").textContent = `覆盖 ${subs.length} 个标准科目`;
+  document.getElementById("admKpiTeacherVal").textContent = String(storeState.teachers.length);
+  document.getElementById("admKpiStuVal").textContent = String(storeState.students.length);
+  document.getElementById("admKpiStuSub").textContent = `${storeState.classes.length} 个教学班`;
+  document.getElementById("admKpiBankVal").textContent = `${allBanksCount} / ${allPapersCount}`;
+  document.getElementById("admKpiBankSub").textContent = `共 ${qSum.toLocaleString("zh-CN")} 道题目`;
+  document.getElementById("admKpiExamVal").textContent = String(storeState.exams.length);
+  document.getElementById("admKpiExamSub").textContent = `${attemptsSum.toLocaleString("zh-CN")} 人次作答`;
+
+  document.getElementById("deptOverviewBody").innerHTML = depts.map((d) => {
+    const subCnt = subs.filter((s) => s.departmentId === d.id).length;
+    const teacherCnt = storeState.teachers.filter((t) => t.departmentId === d.id).length || d.teacherCount;
+    return `
+    <tr>
+      <td style="font-weight:650">${escapeHtml(d.name)}</td>
+      <td class="num">${teacherCnt} 人</td>
+      <td class="num">${subCnt} 门</td>
+      <td class="num">${d.bankCount} 个</td>
+      <td class="num">${d.paperCount} 份</td>
+      <td class="actions-cell">
+        <a class="button small outline" href="./admin-departments.html?dept=${d.id}">管理科目</a>
+        <a class="button small ghost" href="./admin-teachers.html?dept=${d.id}">查看教师</a>
+      </td>
+    </tr>
+  `;
+  }).join("");
+})();
+</script>
+</body>
+</html>

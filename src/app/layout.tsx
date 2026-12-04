@@ -4,14 +4,14 @@ import { Providers } from "@/components/providers";
 import { PwaRegister } from "@/components/pwa-register";
 
 export const metadata: Metadata = {
-  title: "无锡旅游商贸助考宝",
+  title: "无锡旅游商贸助学宝",
   description: "无锡旅游商贸高等职业技术学校 · 智能题库练测平台",
-  applicationName: "助考宝",
+  applicationName: "助学宝",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "助考宝",
+    title: "助学宝",
   },
   icons: {
     icon: [
@@ -41,7 +41,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" className="h-full antialiased">
+    <html lang="zh-CN" className="h-full antialiased" suppressHydrationWarning>
       <body className="min-h-full">
         <Providers>{children}</Providers>
         <PwaRegister />

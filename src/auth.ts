@@ -32,7 +32,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           if (!student) return null;
           const ok = await bcrypt.compare(password, student.passwordHash);
           if (!ok) return null;
-          return { id: String(student.id), name: student.name, role: "student" };
+          return { id: String(student.id), name: student.name, role: "student", isAdmin: false };
         }
 
         // 3) 教师 / 超管：查 Teacher.username
@@ -44,8 +44,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (role === "admin" && !teacher.isAdmin) return null;
         const ok = await bcrypt.compare(password, teacher.passwordHash);
         if (!ok) return null;
-        // role 取自登录门户（teacher / admin），而非 isAdmin 标志
-        return { id: String(teacher.id), name: teacher.name, role };
+        // role 取自登录门户（teacher / admin），并透传 isAdmin 供侧栏双身份切换
+        return {
+          id: String(teacher.id),
+          name: teacher.name,
+          role,
+          isAdmin: Boolean(teacher.isAdmin),
+        };
       },
     }),
   ],

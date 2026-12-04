@@ -1,11 +1,7 @@
 import { requireRole } from "@/lib/auth-guard";
-import { StudentExamList } from "@/components/student/exam-list";
+import { StudentHomeClient } from "@/components/student/student-home-client";
 
 export default async function StudentHome() {
   const session = await requireRole("student");
-  return (
-    <StudentExamList
-      studentName={session.user.name ?? "同学"}
-    />
-  );
+  return <StudentHomeClient studentName={session.user.name ?? "同学"} />;
 }

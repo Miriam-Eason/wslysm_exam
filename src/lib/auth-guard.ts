@@ -25,9 +25,19 @@ const LOGIN_PATH: Record<Role, string> = {
  * 若 userId 已失效，携带 ?forceSignIn=1 跳登录页（proxy.ts 识别此参数并放行，
  * 避免"中间件看到 role → 回首页 → 服务端失效 → 回登录页"的死循环）。
  */
+function hasRoleAccess(session: Session, targetRole: Role): boolean {
+  const userRole = session.user?.role;
+  if (targetRole === "student") return userRole === "student";
+  if (targetRole === "teacher") return userRole === "teacher" || userRole === "admin";
+  if (targetRole === "admin") {
+    return userRole === "admin" || (userRole === "teacher" && Boolean(session.user.isAdmin));
+  }
+  return false;
+}
+
 export async function requireRole(role: Role): Promise<Session> {
   const session = await auth();
-  if (!session || session.user?.role !== role) {
+  if (!session || !hasRoleAccess(session, role)) {
     redirect(LOGIN_PATH[role]);
   }
 
@@ -36,7 +46,16 @@ export async function requireRole(role: Role): Promise<Session> {
     redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
   }
 
-  if (role === "teacher" || role === "admin") {
+  if (role === "admin") {
+    const teacher = await prisma.teacher.findUnique({
+      where: { id: userId },
+      select: { id: true, isAdmin: true },
+    });
+    if (!teacher) redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
+    if (!teacher.isAdmin) {
+      redirect(session.user.role === "teacher" ? "/teacher" : `${LOGIN_PATH[role]}?forceSignIn=1`);
+    }
+  } else if (role === "teacher") {
     const exists = await prisma.teacher.findUnique({
       where: { id: userId },
       select: { id: true },
@@ -56,6 +75,7 @@ export async function requireRole(role: Role): Promise<Session> {
 /**
  * API 路由版鉴权：成功返回 { session, userId }，失败返回 { error: NextResponse }。
  * 用法：const g = await requireApiRole("teacher"); if (g.error) return g.error;
+ * 注意：admin 鉴权额外实时查库核验 Teacher.isAdmin，防止降权后旧 JWT 继续调用管理接口。
  */
 export async function requireApiRole(
   role: Role,
@@ -67,8 +87,35 @@ export async function requireApiRole(
   if (!session?.user) {
     return { error: fail("UNAUTHORIZED", "未登录或会话已失效") };
   }
-  if (session.user.role !== role) {
+  if (!hasRoleAccess(session, role)) {
     return { error: fail("FORBIDDEN", "无权访问该资源") };
   }
-  return { session, userId: Number(session.user.id) };
+
+  const userId = Number(session.user.id);
+  if (!Number.isFinite(userId)) {
+    return { error: fail("UNAUTHORIZED", "无效会话") };
+  }
+
+  if (role === "admin") {
+    const teacher = await prisma.teacher.findUnique({
+      where: { id: userId },
+      select: { id: true, isAdmin: true },
+    });
+    if (!teacher) return { error: fail("UNAUTHORIZED", "账号不存在或已失效") };
+    if (!teacher.isAdmin) return { error: fail("FORBIDDEN", "已无超管权限") };
+  } else if (role === "teacher") {
+    const teacher = await prisma.teacher.findUnique({
+      where: { id: userId },
+      select: { id: true },
+    });
+    if (!teacher) return { error: fail("UNAUTHORIZED", "账号不存在或已失效") };
+  } else if (role === "student") {
+    const student = await prisma.student.findUnique({
+      where: { id: userId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!student) return { error: fail("UNAUTHORIZED", "账号不存在或已停用") };
+  }
+
+  return { session, userId };
 }

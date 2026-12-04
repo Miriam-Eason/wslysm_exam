@@ -1,58 +1,97 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { ExamList } from "@/components/teacher/exams/exam-list";
+import { getTeacherShellMeta, subjectColorForName } from "@/lib/teacher-access";
+import { ExamsWorkspace } from "@/components/teacher/exams/exams-workspace";
+import type { ExamSummary } from "@/components/teacher/exams/types";
 
-export const metadata = { title: "考试管理 · 无锡旅游商贸助考宝" };
+export const metadata = {
+  title: "考试管理 · 无锡旅游商贸助学宝",
+};
 
-export default async function ExamsPage() {
+export default async function TeacherExamsPage() {
   const session = await requireRole("teacher");
-  const teacherId = Number(session.user.id);
+  const teacher = await getTeacherShellMeta(Number(session.user.id));
+  if (!teacher) return null;
 
-  const [activeRows, archivedRows] = await Promise.all([
+  const [examRows, classRows, subjectRows] = await Promise.all([
     prisma.exam.findMany({
-      where: { createdBy: teacherId, deletedAt: null },
+      where: { createdBy: teacher.id },
       orderBy: { createdAt: "desc" },
       include: {
+        subjectRef: { select: { id: true, name: true, color: true } },
+        paper: { select: { id: true, name: true } },
         _count: { select: { examQuestions: true, attempts: true } },
         classes: { include: { class: { select: { id: true, name: true } } } },
       },
     }),
-    prisma.exam.findMany({
-      where: { createdBy: teacherId, deletedAt: { not: null } },
-      orderBy: { deletedAt: "desc" },
-      include: {
-        _count: { select: { examQuestions: true, attempts: true } },
-        classes: { include: { class: { select: { id: true, name: true } } } },
-      },
+    prisma.classTeacher.findMany({
+      where: { teacherId: teacher.id },
+      select: { class: { select: { id: true, name: true } } },
+      orderBy: { class: { name: "asc" } },
     }),
+    teacher.departmentId
+      ? prisma.subject.findMany({
+          where: { departmentId: teacher.departmentId },
+          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, color: true },
+        })
+      : Promise.resolve([]),
   ]);
 
-  function mapExam(e: typeof activeRows[0]) {
+  const examIds = examRows.map((e) => e.id);
+  const inProgressRows =
+    examIds.length > 0
+      ? await prisma.attempt.groupBy({
+          by: ["examId"],
+          where: {
+            examId: { in: examIds },
+            status: "IN_PROGRESS",
+            student: { deletedAt: null },
+          },
+          _count: { _all: true },
+        })
+      : [];
+  const inProgressMap = new Map(inProgressRows.map((r) => [r.examId, r._count._all]));
+
+  const exams: ExamSummary[] = examRows.map((e) => {
+    const subjectName = e.subjectRef?.name ?? null;
     return {
       id: e.id,
       name: e.name,
       type: e.type as "EXAM" | "PRACTICE",
+      subjectId: e.subjectId,
+      subject: subjectName,
+      subjectColor: e.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+      paperId: e.paperId,
+      paperName: e.paper?.name ?? null,
       allowRepeat: e.allowRepeat,
       repeatLimit: e.repeatLimit,
       deadline: e.deadline?.toISOString() ?? null,
+      closedAt: e.closedAt?.toISOString() ?? null,
       timeLimitSec: e.timeLimitSec,
       questionCount: e._count.examQuestions,
       attemptCount: e._count.attempts,
+      inProgressCount: inProgressMap.get(e.id) ?? 0,
       classes: e.classes.map((ec) => ({ id: ec.class.id, name: ec.class.name })),
       createdAt: e.createdAt.toISOString(),
       deletedAt: e.deletedAt?.toISOString() ?? null,
     };
-  }
+  });
 
   return (
-    <div className="flex flex-col gap-7">
-      <header className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight text-on-surface">考试管理</h1>
-        <p className="text-sm text-on-surface-variant">
-          创建考试或练习；从题库整库组卷，生成快照后原题改动不影响试卷。
-        </p>
-      </header>
-      <ExamList exams={activeRows.map(mapExam)} archivedExams={archivedRows.map(mapExam)} />
-    </div>
+    <ExamsWorkspace
+      userName={teacher.name}
+      userUsername={teacher.username}
+      userDepartmentName={teacher.departmentName}
+      isAdmin={teacher.isAdmin}
+      initialExams={exams}
+      classes={classRows.map((c) => c.class)}
+      subjects={subjectRows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color ?? subjectColorForName(s.name),
+      }))}
+      serverNowIso={new Date().toISOString()}
+    />
   );
 }

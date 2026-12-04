@@ -7,6 +7,8 @@ import { buildQuestionData } from "@/lib/question-data";
 import { analyzeQuestionImportBatch } from "@/lib/import/question-import";
 import { readImportRequest } from "@/lib/import/question-import-request";
 import { InvalidQuestionIdentityError, loadQuestionIdentities, lockQuestionBank } from "@/lib/question-duplicates";
+import { ensureCourseChapters, normalizeChapterName } from "@/lib/course-chapters";
+import { canWriteRole, getBankAccessRole, getTeacherContext } from "@/lib/teacher-access";
 
 type FileResult = {
   index: number; name: string; status: "completed" | "failed" | "not_processed";
@@ -17,11 +19,13 @@ type FileResult = {
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const g = await requireApiRole("teacher");
   if (g.error) return g.error;
+  const teacher = await getTeacherContext(g.userId);
+  if (!teacher) return fail("UNAUTHORIZED", "教师账号不存在");
   const bankId = Number((await params).id);
   if (!Number.isInteger(bankId) || bankId <= 0) return fail("VALIDATION", "无效的题库 ID");
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true } });
-  if (!bank) return fail("NOT_FOUND", "题库不存在");
-  if (bank.createdBy !== g.userId) return fail("FORBIDDEN", "无权操作该题库");
+  const access = await getBankAccessRole(prisma, teacher, bankId);
+  if (!access) return fail("NOT_FOUND", "题库不存在");
+  if (!canWriteRole(access.role)) return fail("FORBIDDEN", "无权操作该题库");
   const request = await readImportRequest(req);
   if ("error" in request) return fail("VALIDATION", request.error);
 
@@ -45,18 +49,39 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     try {
       const written = await prisma.$transaction(async tx => {
         await lockQuestionBank(tx, bankId);
-        const currentBank = await tx.questionBank.findUnique({ where: { id: bankId }, select: { createdBy: true } });
-        if (!currentBank || currentBank.createdBy !== g.userId) throw new Error("题库不存在或无权操作");
+        const currentAccess = await getBankAccessRole(tx, teacher, bankId);
+        if (!currentAccess || !canWriteRole(currentAccess.role)) throw new Error("题库不存在或无权操作");
+        const currentBank = currentAccess.bank;
         // Another page can change the bank after preview or between files.
         const latest = analyzeQuestionImportBatch([{ index: file.index, name: file.name, rows: file.importable }], await loadQuestionIdentities(tx, bankId));
         const pending = latest.files[0];
+        const chapterMap =
+          currentBank.subjectId !== null && pending.importable.length > 0
+            ? await ensureCourseChapters(tx, {
+                subjectId: currentBank.subjectId,
+                names: pending.importable.map((q) => q.input.unit),
+                createdBy: g.userId,
+              })
+            : new Map<string, { id: number; name: string }>();
         let created = 0;
         const importBatchId = randomUUID();
         for (let i = 0; i < pending.importable.length; i += 200) {
           const batch = pending.importable.slice(i, i + 200);
           // MySQL INSERT IGNORE can hide non-duplicate data errors. The bank lock
           // serializes supported writers, so any write error must roll back the file.
-          const result = await tx.question.createMany({ data: batch.map(q => ({ bankId, importBatchId, ...buildQuestionData(q.input) })) });
+          const result = await tx.question.createMany({
+            data: batch.map((q) => {
+              const normUnit = normalizeChapterName(q.input.unit);
+              const ch = normUnit ? chapterMap.get(normUnit) : undefined;
+              return {
+                bankId,
+                importBatchId,
+                ...buildQuestionData(q.input),
+                unit: ch?.name ?? normUnit,
+                chapterId: ch?.id ?? null,
+              };
+            }),
+          });
           created += result.count;
         }
         return { created, duplicates: pending.summary.duplicates, conflicts: pending.summary.conflicts, issues: pending.issues };

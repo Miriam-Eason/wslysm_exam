@@ -6,6 +6,11 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
+import {
+  buildOptionShuffleMapping,
+  mapChoiceKeysToCanonical,
+} from "@/lib/exam-shuffle";
+import { isExamClosed } from "@/lib/exam-lifecycle";
 
 const saveSchema = z.object({
   answers: z.array(
@@ -34,12 +39,40 @@ export async function PATCH(
   }
   const { answers, elapsedSec } = parsed.data;
 
-  // 校验 attempt 归属 + 状态
+  // 校验 attempt 归属 + 状态 + 考试运行状态
   const attempt = await prisma.attempt.findFirst({
-    where: { id: attemptId, studentId, status: "IN_PROGRESS" },
-    select: { id: true },
+    where: { id: attemptId, studentId },
+    select: {
+      id: true,
+      examId: true,
+      status: true,
+      exam: {
+        select: {
+          deletedAt: true,
+          closedAt: true,
+          deadline: true,
+          shuffleOptions: true,
+        },
+      },
+    },
   });
-  if (!attempt) return fail("NOT_FOUND", "作答不存在或已提交");
+  if (!attempt) return fail("NOT_FOUND", "作答不存在");
+  if (attempt.status === "SUBMITTED") {
+    return fail("CONFLICT", "作答已提交", {
+      reason: "ATTEMPT_ALREADY_SUBMITTED",
+      attemptId: attempt.id,
+    });
+  }
+  if (attempt.exam.deletedAt !== null) {
+    return fail("FORBIDDEN", "该考试已下架", { reason: "EXAM_DELETED" });
+  }
+  if (isExamClosed(attempt.exam, new Date())) {
+    return fail(
+      "FORBIDDEN",
+      attempt.exam.closedAt ? "当前考试已结束，作答进度已保留" : "该考试已截止",
+      { reason: "EXAM_CLOSED" },
+    );
+  }
 
   if (!answers.length) {
     await prisma.attempt.update({
@@ -49,16 +82,40 @@ export async function PATCH(
     return ok({ saved: 0, elapsedSec });
   }
 
-  // 查出已有 AnswerItem（AnswerItem 没有 @@unique，需手动 update-or-create）
   const qIds = answers.map((a) => a.examQuestionId);
-  const existing = await prisma.answerItem.findMany({
-    where: { attemptId, examQuestionId: { in: qIds } },
-    select: { id: true, examQuestionId: true },
-  });
+  let normalizedAnswers = answers;
+
+  if (attempt.exam.shuffleOptions) {
+    const examQuestions = await prisma.examQuestion.findMany({
+      where: { examId: attempt.examId, id: { in: qIds } },
+      select: { id: true, type: true, options: true },
+    });
+    const eqMap = new Map(examQuestions.map((eq) => [eq.id, eq]));
+    normalizedAnswers = answers.flatMap((a) => {
+      const eq = eqMap.get(a.examQuestionId);
+      if (!eq) return [];
+      const mapping = buildOptionShuffleMapping(eq.options, eq.id, attemptId, true);
+      return [
+        {
+          examQuestionId: a.examQuestionId,
+          chosen: mapChoiceKeysToCanonical(eq.type, a.chosen, mapping.displayToCanonical),
+        },
+      ];
+    });
+  }
+
+  // 查出已有 AnswerItem（AnswerItem 没有 @@unique，需手动 update-or-create）
+  const targetQIds = normalizedAnswers.map((a) => a.examQuestionId);
+  const existing = targetQIds.length
+    ? await prisma.answerItem.findMany({
+        where: { attemptId, examQuestionId: { in: targetQIds } },
+        select: { id: true, examQuestionId: true },
+      })
+    : [];
   const existingMap = new Map(existing.map((e) => [e.examQuestionId, e.id]));
 
   await prisma.$transaction(async (tx) => {
-    for (const a of answers) {
+    for (const a of normalizedAnswers) {
       const existingId = existingMap.get(a.examQuestionId);
       if (existingId !== undefined) {
         await tx.answerItem.update({
@@ -83,5 +140,5 @@ export async function PATCH(
     });
   });
 
-  return ok({ saved: answers.length, elapsedSec });
+  return ok({ saved: normalizedAnswers.length, elapsedSec });
 }

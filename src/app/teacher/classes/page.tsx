@@ -1,21 +1,38 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { ClassList } from "@/components/teacher/classes/class-list";
+import { getTeacherShellMeta } from "@/lib/teacher-access";
+import { ClassesWorkspace } from "@/components/teacher/classes/classes-workspace";
+import type { MyClassSummary, SchoolClassSummary } from "@/components/teacher/classes/types";
 
-export const metadata = { title: "班级管理 · 无锡旅游商贸助考宝" };
+export const metadata = {
+  title: "班级管理 · 无锡旅游商贸助学宝",
+};
 
-export default async function ClassesPage() {
+export default async function TeacherClassesPage() {
   const session = await requireRole("teacher");
   const teacherId = Number(session.user.id);
 
-  // 我授课的班级（全校共享模型）
-  const rows = await prisma.class.findMany({
-    where: { teachers: { some: { teacherId } } },
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { enrollments: true } }, teacher: { select: { name: true } } },
-  });
+  const [myRows, schoolRows, teacherMeta] = await Promise.all([
+    prisma.class.findMany({
+      where: { teachers: { some: { teacherId } } },
+      orderBy: { createdAt: "desc" },
+      include: {
+        _count: { select: { enrollments: true } },
+        teacher: { select: { name: true } },
+      },
+    }),
+    prisma.class.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        _count: { select: { enrollments: true } },
+        teacher: { select: { name: true } },
+        teachers: { where: { teacherId }, select: { teacherId: true } },
+      },
+    }),
+    getTeacherShellMeta(teacherId),
+  ]);
 
-  const classes = rows.map((c) => ({
+  const myClasses: MyClassSummary[] = myRows.map((c) => ({
     id: c.id,
     name: c.name,
     studentCount: c._count.enrollments,
@@ -23,18 +40,22 @@ export default async function ClassesPage() {
     isCreator: c.teacherId === teacherId,
   }));
 
-  return (
-    <div className="flex flex-col gap-7">
-      <header className="flex items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl font-bold tracking-tight text-on-surface">班级管理</h1>
-          <p className="text-sm text-on-surface-variant">
-            创建班级并导入学生名单；删除班级不会删除学生身份与历史考试。
-          </p>
-        </div>
-      </header>
+  const schoolClasses: SchoolClassSummary[] = schoolRows.map((c) => ({
+    id: c.id,
+    name: c.name,
+    studentCount: c._count.enrollments,
+    creatorName: c.teacher.name,
+    teaching: c.teachers.length > 0,
+  }));
 
-      <ClassList classes={classes} />
-    </div>
+  return (
+    <ClassesWorkspace
+      userName={teacherMeta?.name ?? session.user.name ?? "教师"}
+      userUsername={teacherMeta?.username ?? "teacher"}
+      userDepartmentName={teacherMeta?.departmentName ?? null}
+      isAdmin={teacherMeta?.isAdmin ?? session.user.isAdmin ?? false}
+      initialMyClasses={myClasses}
+      initialSchoolClasses={schoolClasses}
+    />
   );
 }

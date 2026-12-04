@@ -1,0 +1,66 @@
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.brand[data-align="center"] {
+  align-items: center;
+  text-align: center;
+}
+
+.brand[data-align="left"] {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.wordmarkLogo {
+  display: block;
+  width: 100%;
+  max-width: 248px;
+  height: auto;
+}
+
+.iconLogo {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--radius-pill);
+}
+
+.divider {
+  width: 48px;
+  height: 1px;
+  background: var(--border);
+}
+
+.brand[data-align="left"] .divider {
+  width: 100%;
+  background: var(--border-subtle);
+}
+
+.textGroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+  color: var(--foreground);
+}
+
+.subtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 400;
+  line-height: var(--leading-body);
+  color: var(--text-secondary);
+}

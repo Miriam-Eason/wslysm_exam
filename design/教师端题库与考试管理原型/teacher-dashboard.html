@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>教师仪表盘 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="dashboard"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>你好，陈瑜</h1>
+          <span class="count-label">酒店管理系 · 教师端</span>
+        </div>
+        <div class="page-actions">
+          <a class="button outline" href="./paper-detail.html?mode=create"><span data-icon="layers"></span><span>新建试卷</span></a>
+          <a class="button primary" href="./exam-create.html"><span data-icon="plus"></span><span class="new-label">新建考试/练习</span></a>
+        </div>
+      </header>
+
+      <section class="kpi-cards-4" aria-label="教学概览">
+        <a class="dash-card" href="./teacher-classes.html">
+          <div class="dash-card-top">
+            <span class="dash-card-icon"><span data-icon="users" data-icon-size="18"></span></span>
+            <span data-icon="arrow"></span>
+          </div>
+          <div class="dash-card-val" id="kpiClassVal">3</div>
+          <div class="dash-card-label">我授课的班级</div>
+          <div class="dash-card-sub" id="kpiClassSub">覆盖学生 138 人</div>
+        </a>
+
+        <a class="dash-card" href="./dir-2-v2.html">
+          <div class="dash-card-top">
+            <span class="dash-card-icon teal"><span data-icon="book" data-icon-size="18"></span></span>
+            <span data-icon="arrow"></span>
+          </div>
+          <div class="dash-card-val" id="kpiBankVal">202</div>
+          <div class="dash-card-label" id="kpiBankLabel">我的题库（含收藏 3）</div>
+          <div class="dash-card-sub" id="kpiBankSub">同系部共享库 23 个</div>
+        </a>
+
+        <a class="dash-card" href="./paper-management.html">
+          <div class="dash-card-top">
+            <span class="dash-card-icon purple"><span data-icon="layers" data-icon-size="18"></span></span>
+            <span data-icon="arrow"></span>
+          </div>
+          <div class="dash-card-val" id="kpiPaperVal">5</div>
+          <div class="dash-card-label" id="kpiPaperLabel">我的试卷（含收藏 1）</div>
+          <div class="dash-card-sub">支持一卷多发与共享</div>
+        </a>
+
+        <a class="dash-card" href="./exam-management.html">
+          <div class="dash-card-top">
+            <span class="dash-card-icon amber"><span data-icon="file" data-icon-size="18"></span></span>
+            <span data-icon="arrow"></span>
+          </div>
+          <div class="dash-card-val" id="kpiExamVal">156</div>
+          <div class="dash-card-label">进行中 / 已截止</div>
+          <div class="dash-card-sub" id="kpiExamSub">含已下架归档 13 场</div>
+        </a>
+      </section>
+
+      <section class="section-card" style="margin-top:20px">
+        <div class="section-card-head">
+          <h2>快捷工作台</h2>
+        </div>
+        <div class="section-card-body">
+          <div class="quick-actions-grid">
+            <a class="quick-action-tile" href="./dir-2-v2.html">
+              <span class="dash-card-icon teal"><span data-icon="book"></span></span>
+              <div>
+                <strong>维护题库与维度</strong>
+                <span>搜索题目、批量标注单元/知识点、浏览系部共享</span>
+              </div>
+            </a>
+            <a class="quick-action-tile" href="./paper-detail.html?mode=create">
+              <span class="dash-card-icon purple"><span data-icon="layers"></span></span>
+              <div>
+                <strong>提前备卷（试卷库）</strong>
+                <span>跨题库抽题、单题换一换、微调分值并共享给同事</span>
+              </div>
+            </a>
+            <a class="quick-action-tile" href="./exam-create.html">
+              <span class="dash-card-icon"><span data-icon="zap"></span></span>
+              <div>
+                <strong>快速组卷发布</strong>
+                <span>选已有试卷直接一卷多发，或从题库直接组卷下发</span>
+              </div>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-card" style="margin-top:20px">
+        <div class="section-card-head">
+          <h2>各科近期考试与练习动态</h2>
+          <a href="./exam-management.html" style="color:var(--primary-deep);font-size:13px;font-weight:650">全部考试 →</a>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>名称</th>
+                <th>科目</th>
+                <th>类型与状态</th>
+                <th>班级</th>
+                <th>作答情况</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="recentExamRows"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { escapeHtml } = window.DEMO;
+  const { statusOf } = window.EXAM_DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const teacherClasses = storeState.classes;
+  const banks = storeState.ownBanks;
+  const sharedBanks = storeState.sharedBanks;
+  const papers = storeState.ownPapers;
+  const sharedPapers = storeState.sharedPapers;
+  const exams = storeState.exams;
+  function classNames(e) {
+    return (e.classIds || []).map((id) => (teacherClasses.find((c) => c.id === id) || { name: `班级#${id}` }).name);
+  }
+  const { initShell, subjectChipHtml } = window.STAGE_SHELL;
+  initShell();
+
+  const teaching = teacherClasses.filter((c) => c.teaches);
+  const stuSum = teaching.reduce((s, c) => s + STORE.getRoster(c.id).length, 0);
+  const savedBanksCount = (storeState.savedBankIds || []).length;
+  const savedPapersCount = (storeState.savedPaperIds || []).length;
+  const activeCount = exams.filter((e) => statusOf(e) === "active").length;
+  const expiredCount = exams.filter((e) => statusOf(e) === "expired").length;
+  const archivedCount = exams.filter((e) => statusOf(e) === "archived").length;
+
+  document.getElementById("kpiClassVal").textContent = String(teaching.length);
+  document.getElementById("kpiClassSub").textContent = `覆盖学生 ${stuSum} 人`;
+  document.getElementById("kpiBankVal").textContent = String(banks.length + savedBanksCount);
+  document.getElementById("kpiBankLabel").textContent = `我的题库（含收藏 ${savedBanksCount}）`;
+  document.getElementById("kpiBankSub").textContent = `同系部共享库 ${sharedBanks.length} 个`;
+  document.getElementById("kpiPaperVal").textContent = String(papers.length + savedPapersCount);
+  document.getElementById("kpiPaperLabel").textContent = `我的试卷（含收藏 ${savedPapersCount}）`;
+  document.getElementById("kpiExamVal").textContent = `${activeCount} / ${expiredCount}`;
+  document.getElementById("kpiExamSub").textContent = `含已下架归档 ${archivedCount} 场`;
+
+  const picks = [];
+  const seen = new Set();
+  exams.filter((e) => !e.archived).slice(0, 2).forEach((item) => {
+    if (!seen.has(item.id)) { seen.add(item.id); picks.push(item); }
+  });
+  for (const sub of STORE.getKnownSubjects()) {
+    const matchExam = exams.find((e) => e.subject === sub && e.type === "EXAM" && !e.archived);
+    const matchExpired = exams.find((e) => e.subject === sub && statusOf(e) === "expired");
+    const matchPractice = exams.find((e) => e.subject === sub && statusOf(e) === "active");
+    [matchExam, matchExpired, matchPractice].forEach((item) => {
+      if (item && !seen.has(item.id) && picks.length < 7) {
+        seen.add(item.id);
+        picks.push(item);
+      }
+    });
+  }
+
+  document.getElementById("recentExamRows").innerHTML = picks.map((e) => {
+    const st = statusOf(e);
+    const stText = st === "expired" ? "已截止" : "进行中";
+    const stCls = st === "expired" ? "danger" : "success";
+    const liveSub = storeState.studentSubmissionsByExam && storeState.studentSubmissionsByExam[e.id];
+    const attempts = e.attemptCount + (liveSub && e.attemptCount === 0 ? 1 : 0);
+    return `
+      <tr>
+        <td><a href="./exam-detail.html?id=${e.id}" style="font-weight:650">${escapeHtml(e.name)}</a></td>
+        <td>${subjectChipHtml(e.subject)}</td>
+        <td>
+          <span class="pill-badge ${e.type === "EXAM" ? "warn" : "primary"}">${e.type === "EXAM" ? "考试" : "练习"}</span>
+          <span class="pill-badge ${stCls}" style="margin-left:4px">${stText}</span>
+        </td>
+        <td>${escapeHtml(classNames(e).join("、"))}</td>
+        <td class="num">${attempts} 人已交</td>
+        <td class="actions-cell">
+          <a class="button small outline" href="./exam-stats.html?id=${e.id}">统计</a>
+          <a class="button small ghost" href="./exam-detail.html?id=${e.id}">详情</a>
+        </td>
+      </tr>
+    `;
+  }).join("");
+})();
+</script>
+</body>
+</html>

@@ -15,13 +15,23 @@ export const createTeacherSchema = z.object({
   name: z.string().trim().min(1, "姓名不能为空").max(30, "姓名过长"),
   password: passwordSchema,
   isAdmin: z.boolean().optional().default(false),
+  departmentId: z.number().int().positive().nullable().optional(),
 });
 
 export const updateTeacherSchema = z.object({
   name: z.string().trim().min(1, "姓名不能为空").max(30, "姓名过长"),
   isAdmin: z.boolean(),
   password: z.union([passwordSchema, z.literal("")]).optional(),
+  departmentId: z.number().int().positive().nullable().optional(),
+  migrateResources: z.boolean().optional().default(true),
+});
+
+export const transferDepartmentSchema = z.object({
+  teacherIds: z.array(z.number().int().positive()).min(1, "至少选择一名教师").max(200),
+  departmentId: z.number().int().positive("请选择目标系部"),
+  migrateResources: z.boolean().default(true),
 });
 
 export type CreateTeacherInput = z.infer<typeof createTeacherSchema>;
 export type UpdateTeacherInput = z.infer<typeof updateTeacherSchema>;
+export type TransferDepartmentInput = z.infer<typeof transferDepartmentSchema>;

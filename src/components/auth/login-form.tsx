@@ -1,8 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { signIn } from "next-auth/react";
+import { useReducedMotion } from "motion/react";
+import { ActionButton } from "@/components/arc/action-button/action-button";
+import { Alert } from "@/components/arc/alert/alert";
+import { Input } from "@/components/arc/input/input";
+import { PasswordField } from "@/components/arc/password-field/password-field";
 import type { Role } from "@/lib/validations/auth";
+import styles from "./login-form.module.css";
 
 type Props = {
   role: Role;
@@ -10,8 +16,6 @@ type Props = {
   identifierPlaceholder: string;
   /** 登录成功后默认跳转的区域首页（同时用于校验 callbackUrl 防开放重定向） */
   homePath: string;
-  /** 强调色工具类，用于按钮与聚焦环（默认主色） */
-  accentClassName?: string;
 };
 
 export function LoginForm({
@@ -19,103 +23,154 @@ export function LoginForm({
   identifierLabel,
   identifierPlaceholder,
   homePath,
-  accentClassName = "bg-primary hover:bg-primary/90 focus-visible:outline-primary",
 }: Props) {
+  const reduced = useReducedMotion() ?? false;
+  const [prevRole, setPrevRole] = useState(role);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [identifierError, setIdentifierError] = useState<string | null>(null);
+  const [passwordInvalid, setPasswordInvalid] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  const redirectTimerRef = useRef<number | null>(null);
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  if (prevRole !== role) {
+    setPrevRole(role);
+    setIdentifierError(null);
+    setPasswordInvalid(false);
     setError(null);
-    setLoading(true);
+  }
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current !== null) {
+        window.clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
+
+  async function handleSignIn() {
+    if (submittingRef.current) return;
+
+    const trimmedIdentifier = identifier.trim();
+    if (!trimmedIdentifier) {
+      setIdentifierError(`请输入${identifierLabel}`);
+      setError(null);
+      throw new Error("VALIDATION");
+    }
+    if (!password) {
+      setIdentifierError(null);
+      setPasswordInvalid(true);
+      setError("请输入密码");
+      throw new Error("VALIDATION");
+    }
+
+    setIdentifierError(null);
+    setPasswordInvalid(false);
+    setError(null);
+    submittingRef.current = true;
+    setSubmitting(true);
+
     try {
       const res = await signIn("credentials", {
         role,
-        identifier,
+        identifier: trimmedIdentifier,
         password,
         redirect: false,
       });
       if (!res || res.error) {
-        setError("账号或密码错误，请重试");
-        setLoading(false);
-        return;
+        setError("账号或密码错误，请核对后重试");
+        submittingRef.current = false;
+        setSubmitting(false);
+        throw new Error("AUTH_FAILED");
       }
+
       // 安全回跳：仅接受本区域内的 callbackUrl（按路径段边界判定，与 proxy.ts 一致），
       // 否则回首页 —— 防止 /teacherX 这类越界路径与开放重定向
       const cb = new URLSearchParams(window.location.search).get("callbackUrl");
       const safe = cb && (cb === homePath || cb.startsWith(homePath + "/"));
       const target = safe ? cb : homePath;
+
       // 使用硬跳转而非 router.push + router.refresh：
       // router.push 可能命中 Router Cache 的旧 RSC payload；router.refresh 只刷新当前页(登录页)
       // 而非目标页，无法使目标路由的缓存失效，导致首次登录偶现数据为 0 的问题。
-      window.location.href = target;
-    } catch {
+      redirectTimerRef.current = window.setTimeout(
+        () => {
+          window.location.href = target;
+        },
+        reduced ? 0 : 280,
+      );
+    } catch (err) {
+      if (err instanceof Error && err.message === "AUTH_FAILED") {
+        throw err;
+      }
       setError("登录失败，请稍后重试");
-      setLoading(false);
+      submittingRef.current = false;
+      setSubmitting(false);
+      throw new Error("NETWORK_ERROR");
     }
   }
 
   return (
-    <form method="post" onSubmit={onSubmit} className="flex flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        <label
-          htmlFor="identifier"
-          className="text-sm font-medium text-on-surface-variant"
-        >
-          {identifierLabel}
-        </label>
-        <input
-          id="identifier"
-          name="identifier"
-          type="text"
-          autoComplete="username"
-          required
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          placeholder={identifierPlaceholder}
-          className="h-12 rounded-[var(--radius-field)] border border-outline-variant bg-surface-container-lowest px-4 text-base text-on-surface outline-none transition focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15"
-        />
-      </div>
+    <form
+      method="post"
+      noValidate
+      onSubmit={(e) => e.preventDefault()}
+      className={styles.form}
+    >
+      <Input
+        id="identifier"
+        name="identifier"
+        type="text"
+        autoComplete="username"
+        required
+        label={identifierLabel}
+        placeholder={identifierPlaceholder}
+        value={identifier}
+        error={identifierError ?? undefined}
+        disabled={submitting}
+        onChange={(e) => {
+          setIdentifier(e.target.value);
+          if (identifierError) setIdentifierError(null);
+          if (error) setError(null);
+        }}
+      />
 
-      <div className="flex flex-col gap-2">
-        <label
-          htmlFor="password"
-          className="text-sm font-medium text-on-surface-variant"
-        >
-          密码
-        </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="请输入密码"
-          className="h-12 rounded-[var(--radius-field)] border border-outline-variant bg-surface-container-lowest px-4 text-base text-on-surface outline-none transition focus-visible:border-primary focus-visible:ring-4 focus-visible:ring-primary/15"
-        />
-      </div>
+      <PasswordField
+        id="password"
+        name="password"
+        autoComplete="current-password"
+        required
+        label="密码"
+        placeholder="请输入密码"
+        value={password}
+        aria-invalid={passwordInvalid || undefined}
+        disabled={submitting}
+        messages={{ showPassword: "显示密码", hidePassword: "隐藏密码" }}
+        onChange={(e) => {
+          setPassword(e.target.value);
+          if (passwordInvalid) setPasswordInvalid(false);
+          if (error) setError(null);
+        }}
+      />
 
       {error && (
-        <p
-          role="alert"
-          className="rounded-[var(--radius-field)] bg-danger-container px-4 py-3 text-sm font-medium text-danger"
-        >
+        <Alert tone="danger" title="无法登录" onDismiss={() => setError(null)}>
           {error}
-        </p>
+        </Alert>
       )}
 
-      <button
+      <ActionButton
         type="submit"
-        disabled={loading}
-        // h-14 = 56px，满足 design.md「Action Buttons 最小 56px 触摸目标」
-        className={`mt-1 flex h-14 min-h-14 items-center justify-center rounded-full px-6 text-base font-semibold text-on-primary transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60 ${accentClassName}`}
-      >
-        {loading ? "登录中…" : "登录"}
-      </button>
+        label="登录"
+        pendingLabel="登录中"
+        successLabel="登录成功"
+        resetAfterMs={0}
+        className={styles.submitButton}
+        onAction={handleSignIn}
+        onActionError={() => {}}
+      />
     </form>
   );
 }

@@ -6,12 +6,14 @@ declare module "next-auth" {
   interface User {
     // authorize 返回值的扩展字段
     role?: Role;
+    isAdmin?: boolean;
   }
 
   interface Session {
     user: {
       id: string;
       role: Role;
+      isAdmin: boolean;
     } & DefaultSession["user"];
   }
 }
@@ -22,6 +24,7 @@ declare module "@auth/core/jwt" {
   interface JWT {
     id: string;
     role: Role;
+    isAdmin: boolean;
     name?: string | null;
   }
 }

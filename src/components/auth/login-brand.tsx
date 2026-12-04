@@ -1,50 +1,46 @@
 import Image from "next/image";
+import styles from "./login-brand.module.css";
 
 type Props = {
-  /** 门户角色小标签，如「教师端」「学生端」「超管控制台」 */
-  role: string;
-  /** 副标题说明 */
+  /** 门户副标题说明 */
   subtitle: string;
-  /** 对齐：学生端移动居中，教师/超管 PC 左对齐 */
-  align?: "left" | "center";
-  /** 角色标签颜色（超管端用中性色） */
-  roleClassName?: string;
+  /** 校徽形态：wordmark 适合亮色背景，icon 适合暗色控制台 */
+  variant?: "wordmark" | "icon";
+  /** 对齐方式 */
+  align?: "center" | "left";
 };
 
-// 登录页品牌区：校徽 + 系统名「无锡旅游商贸助考宝」+ 门户副标题
+// 登录页品牌区：校徽 + 系统名「无锡旅游商贸助学宝」+ 副标题
 export function LoginBrand({
-  role,
   subtitle,
-  align = "left",
-  roleClassName = "text-primary",
+  variant = "wordmark",
+  align = "center",
 }: Props) {
-  const center = align === "center";
   return (
-    <header
-      className={`mb-8 flex flex-col gap-5 ${center ? "items-center text-center" : ""}`}
-    >
-      <Image
-        src="/school-logo.png"
-        alt="无锡旅游商贸高等职业技术学校"
-        width={1500}
-        height={234}
-        priority
-        className={`h-auto w-full ${center ? "max-w-[260px]" : "max-w-[300px]"}`}
-      />
-      {/* 校徽与系统名之间的发丝分隔，呼应院校官方质感 */}
-      <div
-        className={`h-px bg-outline-variant/50 ${center ? "w-16" : "w-full"}`}
-      />
-      <div className={`flex flex-col gap-2 ${center ? "items-center" : ""}`}>
-        <span
-          className={`text-xs font-semibold uppercase tracking-widest ${roleClassName}`}
-        >
-          {role}
-        </span>
-        <h1 className="text-2xl font-bold tracking-tight text-on-surface">
-          无锡旅游商贸助考宝
-        </h1>
-        <p className="text-sm text-on-surface-variant">{subtitle}</p>
+    <header className={styles.brand} data-align={align}>
+      {variant === "icon" ? (
+        <Image
+          src="/school-icon-logo.png"
+          alt="无锡旅游商贸高等职业技术学校"
+          width={160}
+          height={160}
+          priority
+          className={styles.iconLogo}
+        />
+      ) : (
+        <Image
+          src="/school-logo.png"
+          alt="无锡旅游商贸高等职业技术学校"
+          width={1500}
+          height={234}
+          priority
+          className={styles.wordmarkLogo}
+        />
+      )}
+      <div className={styles.divider} aria-hidden="true" />
+      <div className={styles.textGroup}>
+        <h1 className={styles.title}>无锡旅游商贸助学宝</h1>
+        <p className={styles.subtitle}>{subtitle}</p>
       </div>
     </header>
   );

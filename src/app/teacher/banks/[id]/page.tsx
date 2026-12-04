@@ -1,67 +1,218 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Prisma } from "@prisma/client";
-import { ChevronLeft, ChevronRight, ArrowLeft, BookOpen } from "lucide-react";
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
-import { QuestionList } from "@/components/teacher/banks/question-list";
-import type { EditableQuestion } from "@/components/teacher/banks/question-form-dialog";
-import { QUESTION_TYPES, DIFFICULTIES, type QType, type Diff, type QuestionOption } from "@/lib/question";
+import {
+  QUESTION_TYPES,
+  DIFFICULTIES,
+  type QType,
+  type Diff,
+  type QuestionOption,
+} from "@/lib/question";
+import { compareUnitValues, normalizeChapterName } from "@/lib/course-chapters";
+import {
+  canChangeResourceSubject,
+  canReadRole,
+  canWriteRole,
+  getTeacherShellMeta,
+  resolveResourceAccessRole,
+  subjectColorForName,
+} from "@/lib/teacher-access";
+import { BankDetailWorkspace } from "@/components/teacher/bank-detail/bank-detail-workspace";
+import type { BankDetailQuestion } from "@/components/teacher/bank-detail/types";
 
-const PAGE_SIZE = 10;
+export const metadata = {
+  title: "题库详情 · 无锡旅游商贸助学宝",
+};
 
-export default async function BankDetailPage({
+const PAGE_SIZE = 20;
+
+export default async function TeacherBankDetailPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ type?: string; difficulty?: string; page?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    type?: string;
+    difficulty?: string;
+    unit?: string;
+    knowledgePoint?: string;
+    page?: string;
+  }>;
 }) {
   const session = await requireRole("teacher");
-  const teacherId = Number(session.user.id);
+  const teacher = await getTeacherShellMeta(Number(session.user.id));
+  if (!teacher) notFound();
 
   const { id } = await params;
   const bankId = Number(id);
   if (!Number.isInteger(bankId) || bankId <= 0) notFound();
 
-  const bank = await prisma.questionBank.findUnique({ where: { id: bankId } });
-  if (!bank || bank.createdBy !== teacherId) notFound();
+  const bank = await prisma.questionBank.findUnique({
+    where: { id: bankId },
+    include: {
+      teacher: { select: { name: true, department: { select: { name: true } } } },
+      subjectRef: { select: { name: true, color: true, departmentId: true } },
+      members: {
+        orderBy: [{ role: "asc" }, { createdAt: "asc" }],
+        select: {
+          teacherId: true,
+          role: true,
+          teacher: { select: { name: true, department: { select: { name: true } } } },
+        },
+      },
+      departmentShares: {
+        orderBy: { createdAt: "asc" },
+        select: {
+          departmentId: true,
+          department: { select: { name: true } },
+        },
+      },
+    },
+  });
+  if (!bank) notFound();
+
+  const accessRole = resolveResourceAccessRole(teacher, {
+    createdBy: bank.createdBy,
+    departmentId: bank.departmentId,
+    members: bank.members,
+    departmentShares: bank.departmentShares,
+  });
+  if (!canReadRole(accessRole)) notFound();
+
+  const isOwner = accessRole === "OWNER";
+  const canWrite = canWriteRole(accessRole);
+  const canChangeSubject = canChangeResourceSubject(teacher, bank, accessRole);
+  const canManageChapters =
+    bank.subjectId !== null &&
+    (teacher.isAdmin ||
+      canWrite ||
+      (teacher.departmentId !== null && bank.subjectRef?.departmentId === teacher.departmentId));
 
   const sp = await searchParams;
-  const filterType = (QUESTION_TYPES as readonly string[]).includes(sp.type ?? "") ? (sp.type as QType) : "";
+  const filterQuery = (sp.q ?? "").trim();
+  const filterType = (QUESTION_TYPES as readonly string[]).includes(sp.type ?? "")
+    ? (sp.type as QType)
+    : "";
   const filterDifficulty = (DIFFICULTIES as readonly string[]).includes(sp.difficulty ?? "")
     ? (sp.difficulty as Diff)
     : "";
-  const page = Math.max(1, Number(sp.page) || 1);
+  const filterUnit = sp.unit ?? "";
+  const filterKp = sp.knowledgePoint ?? "";
+  const requestedPage = Math.max(1, Number(sp.page) || 1);
 
-  const where: Prisma.QuestionWhereInput = { bankId };
-  if (filterType) where.type = filterType;
-  if (filterDifficulty) where.difficulty = filterDifficulty;
+  const andClauses: Prisma.QuestionWhereInput[] = [];
+  if (filterQuery) {
+    for (const term of filterQuery.split(/\s+/).filter(Boolean)) {
+      andClauses.push({
+        OR: [
+          { stem: { contains: term } },
+          { unit: { contains: term } },
+          { knowledgePoint: { contains: term } },
+        ],
+      });
+    }
+  }
+  if (filterUnit === "__EMPTY__") {
+    andClauses.push({ OR: [{ unit: null }, { unit: "" }] });
+  } else if (filterUnit) {
+    andClauses.push({ unit: filterUnit });
+  }
+  if (filterKp === "__EMPTY__") {
+    andClauses.push({ OR: [{ knowledgePoint: null }, { knowledgePoint: "" }] });
+  } else if (filterKp) {
+    andClauses.push({ knowledgePoint: filterKp });
+  }
 
-  const [total, rows] = await Promise.all([
+  const where: Prisma.QuestionWhereInput = {
+    bankId,
+    ...(filterType ? { type: filterType } : {}),
+    ...(filterDifficulty ? { difficulty: filterDifficulty } : {}),
+    ...(andClauses.length > 0 ? { AND: andClauses } : {}),
+  };
+
+  const [
+    total,
+    allBankTotal,
+    unitRows,
+    kpRows,
+    typeRows,
+    difficultyRows,
+    savedRecord,
+    courseChapters,
+  ] = await Promise.all([
     prisma.question.count({ where }),
-    prisma.question.findMany({
-      where,
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-      orderBy: { id: "desc" },
-      select: {
-        id: true,
-        type: true,
-        stem: true,
-        options: true,
-        answer: true,
-        difficulty: true,
-        analysis: true,
-        textbook: true,
-        unit: true,
-        knowledgePoint: true,
-      },
-    }),
+    prisma.question.count({ where: { bankId } }),
+    prisma.question.groupBy({ by: ["unit"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["knowledgePoint"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["type"], where: { bankId }, _count: { _all: true } }),
+    prisma.question.groupBy({ by: ["difficulty"], where: { bankId }, _count: { _all: true } }),
+    isOwner
+      ? Promise.resolve(null)
+      : prisma.teacherSavedBank.findUnique({
+          where: { teacherId_bankId: { teacherId: teacher.id, bankId } },
+        }),
+    bank.subjectId !== null
+      ? prisma.courseChapter.findMany({
+          where: { subjectId: bank.subjectId },
+          orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+          select: { id: true, name: true, sortOrder: true },
+        })
+      : Promise.resolve([]),
   ]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const questions: EditableQuestion[] = rows.map((q) => ({
+  const safePage = Math.min(requestedPage, totalPages);
+
+  const rows = await prisma.question.findMany({
+    where,
+    skip: (safePage - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+    orderBy: { id: "desc" },
+    select: {
+      id: true,
+      type: true,
+      stem: true,
+      options: true,
+      answer: true,
+      difficulty: true,
+      analysis: true,
+      textbook: true,
+      unit: true,
+      knowledgePoint: true,
+    },
+  });
+
+  const chapterOrderMap = new Map<string, number>();
+  courseChapters.forEach((ch, idx) => {
+    chapterOrderMap.set(ch.name, idx);
+  });
+
+  const toBuckets = (
+    list: { val: string | null; count: number }[],
+    unitOrderMap?: Map<string, number>,
+  ) => {
+    const map = new Map<string, number>();
+    for (const r of list) {
+      const k = (r.val ?? "").trim();
+      map.set(k, (map.get(k) ?? 0) + r.count);
+    }
+    return [...map.entries()]
+      .map(([value, count]) => ({ value, count }))
+      .sort((a, b) => {
+        if (unitOrderMap) {
+          const ka = normalizeChapterName(a.value) ?? "";
+          const kb = normalizeChapterName(b.value) ?? "";
+          return compareUnitValues(ka, kb, unitOrderMap);
+        }
+        if (a.value === "") return 1;
+        if (b.value === "") return -1;
+        return a.value.localeCompare(b.value, "zh-CN");
+      });
+  };
+
+  const questions: BankDetailQuestion[] = rows.map((q) => ({
     id: q.id,
     type: q.type as QType,
     stem: q.stem,
@@ -74,81 +225,60 @@ export default async function BankDetailPage({
     knowledgePoint: q.knowledgePoint,
   }));
 
-  const pageHref = (p: number) => {
-    const q = new URLSearchParams();
-    if (filterType) q.set("type", filterType);
-    if (filterDifficulty) q.set("difficulty", filterDifficulty);
-    q.set("page", String(p));
-    return `/teacher/banks/${bankId}?${q.toString()}`;
-  };
+  const subjectName = bank.subjectRef?.name ?? bank.subject ?? null;
+  const subjectColor =
+    bank.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null);
 
   return (
-    <div className="flex flex-col gap-7">
-      <div className="flex flex-col gap-3">
-        <Link
-          href="/teacher/banks"
-          className="inline-flex w-fit items-center gap-1 text-sm text-on-surface-variant hover:text-primary"
-        >
-          <ArrowLeft className="size-4" />
-          返回题库列表
-        </Link>
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl font-bold tracking-tight text-on-surface">{bank.name}</h1>
-          <p className="flex items-center gap-1.5 text-sm text-on-surface-variant">
-            <BookOpen className="size-4" />
-            共 {total} 道题{bank.subject ? ` · ${bank.subject}` : ""}
-          </p>
-        </div>
-      </div>
-
-      <QuestionList
-        bankId={bankId}
-        questions={questions}
-        filterType={filterType}
-        filterDifficulty={filterDifficulty}
-      />
-
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between text-sm">
-          <span className="text-on-surface-variant">
-            第 {page} / {totalPages} 页 · 共 {total} 题
-          </span>
-          <div className="flex items-center gap-2">
-            <PagerLink href={pageHref(page - 1)} disabled={page <= 1} label="上一页" dir="prev" />
-            <PagerLink href={pageHref(page + 1)} disabled={page >= totalPages} label="下一页" dir="next" />
-          </div>
-        </div>
+    <BankDetailWorkspace
+      userName={teacher.name}
+      userUsername={teacher.username}
+      userDepartmentName={teacher.departmentName}
+      isAdmin={teacher.isAdmin}
+      bank={{
+        id: bank.id,
+        name: bank.name,
+        description: bank.description,
+        allowSelfPractice: bank.allowSelfPractice,
+        ownerName: bank.teacher.name,
+        ownerDepartmentName: bank.teacher.department?.name ?? null,
+        isOwner,
+        accessRole: accessRole === "NONE" ? "DEPARTMENT" : accessRole,
+        canWrite,
+        canChangeSubject,
+        canManageChapters,
+        membersPreview: bank.members.map((m) => ({
+          teacherId: m.teacherId,
+          name: m.teacher.name,
+          departmentName: m.teacher.department?.name ?? null,
+          role: m.role,
+        })),
+        departmentShareNames: bank.departmentShares.map((d) => d.department.name),
+        initialSaved: Boolean(savedRecord),
+        subjectId: bank.subjectId,
+        subjectName,
+        subjectColor,
+        allBankTotal,
+        filteredTotal: total,
+      }}
+      courseChapters={courseChapters.map((ch) => ({ id: ch.id, name: ch.name }))}
+      questions={questions}
+      units={toBuckets(
+        unitRows.map((r) => ({ val: r.unit, count: r._count._all })),
+        chapterOrderMap,
       )}
-    </div>
-  );
-}
-
-function PagerLink({
-  href,
-  disabled,
-  label,
-  dir,
-}: {
-  href: string;
-  disabled: boolean;
-  label: string;
-  dir: "prev" | "next";
-}) {
-  const cls = "inline-flex h-9 items-center gap-1 rounded-lg border border-outline-variant px-3 text-sm transition";
-  if (disabled) {
-    return (
-      <span className={`${cls} cursor-not-allowed text-on-surface-variant/40`}>
-        {dir === "prev" && <ChevronLeft className="size-4" />}
-        {label}
-        {dir === "next" && <ChevronRight className="size-4" />}
-      </span>
-    );
-  }
-  return (
-    <Link href={href} className={`${cls} text-on-surface hover:bg-surface-container-low`}>
-      {dir === "prev" && <ChevronLeft className="size-4" />}
-      {label}
-      {dir === "next" && <ChevronRight className="size-4" />}
-    </Link>
+      knowledgePoints={toBuckets(
+        kpRows.map((r) => ({ val: r.knowledgePoint, count: r._count._all })),
+      )}
+      typeCounts={typeRows.map((r) => ({ value: r.type, count: r._count._all }))}
+      difficultyCounts={difficultyRows.map((r) => ({ value: r.difficulty, count: r._count._all }))}
+      filterQuery={filterQuery}
+      filterType={filterType}
+      filterDifficulty={filterDifficulty}
+      filterUnit={filterUnit}
+      filterKnowledgePoint={filterKp}
+      page={safePage}
+      totalPages={totalPages}
+    />
   );
 }

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>科目详情 · 学生端</title>
+<link rel="stylesheet" href="./assets/student.css?v=20261123-1">
+</head>
+<body data-student-page="subject">
+<div class="stu-shell">
+  <header class="stu-header">
+    <div class="stu-header-row" style="position:relative;height:36px">
+      <a class="stu-icon-back" href="./student-home.html" aria-label="返回科目首页">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </a>
+      <h1 class="stu-nav-title stu-center-title" id="subjectTitle">面点技艺</h1>
+      <span style="width:36px" aria-hidden="true"></span>
+    </div>
+    <div class="stu-segmented" id="subjectTabs" role="tablist">
+      <button class="stu-seg-btn active" type="button" data-main-tab="tasks">考试与练习</button>
+      <button class="stu-seg-btn" type="button" data-main-tab="practice">自主刷题训练</button>
+    </div>
+  </header>
+
+  <main class="stu-main" id="subjectBody"></main>
+
+  <nav class="stu-tabbar" id="stuTabBar" aria-label="学生端底部导航"></nav>
+
+  <nav class="exam-bottom-nav" id="pracBottomNav" hidden aria-label="刷题切题栏">
+    <button class="nav-pill-btn prev" id="pracPrevBtn" type="button">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      上一题
+    </button>
+    <button class="nav-grid-btn" id="pracGridBtn" type="button" aria-label="打开题号棋盘格">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span id="pracGridBadge">0 / 0</span>
+    </button>
+    <button class="nav-pill-btn next" id="pracNextNavBtn" type="button">
+      下一题
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+  </nav>
+</div>
+
+<dialog class="sheet-dialog" id="pracGridDialog">
+  <div style="display:flex;align-items:center;justify-content:space-between">
+    <strong style="font-size:16px">选择题号</strong>
+    <button class="stu-icon-back" type="button" id="closePracGridDlg" style="width:30px;height:30px">✕</button>
+  </div>
+  <div class="grid-legend">
+    <span><i class="legend-dot ok"></i>已掌握</span>
+    <span><i class="legend-dot bad"></i>曾做错</span>
+    <span><i class="legend-dot"></i>未刷</span>
+    <span><i class="legend-dot flag"></i>已标记</span>
+  </div>
+  <div class="q-grid-matrix" id="pracGridMatrix"></div>
+</dialog>
+
+<div class="stu-select-popover" id="stuSelectPopover" role="listbox" hidden></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261123-1"></script>
+<script src="./assets/student.js?v=20261123-1"></script>
+</body>
+</html>

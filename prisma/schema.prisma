@@ -38,22 +38,97 @@ enum AttemptStatus {
   SUBMITTED // 已提交
 }
 
+enum ResourceMemberRole {
+  MANAGER // 管理者：可编辑内容并管理使用者
+  VIEWER // 使用者：只读查看、组卷、复制、收藏
+}
+
+// ============================================================
+// 组织与科目字典模块
+// ============================================================
+
+model Department {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(80)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  teachers    Teacher[]
+  subjects    Subject[]
+  banks       QuestionBank[]
+  papers      Paper[]
+  bankShares  QuestionBankDepartmentShare[]
+  paperShares PaperDepartmentShare[]
+}
+
+model Subject {
+  id           Int        @id @default(autoincrement())
+  departmentId Int
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  name         String     @db.VarChar(60)
+  color        String?    @db.VarChar(20) // 可选视觉色板标识（如 #0065c9），未设时由前端按哈希分配
+  sortOrder    Int        @default(0)
+  createdBy    Int?
+  creator      Teacher?   @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  banks            QuestionBank[]
+  chapters         CourseChapter[]
+  papers           Paper[]
+  exams            Exam[]
+  questionProgress StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
+
+  @@unique([departmentId, name]) // 同系部内科目名唯一
+  @@index([departmentId])
+}
+
+model CourseChapter {
+  id        Int      @id @default(autoincrement())
+  subjectId Int
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  name      String   @db.VarChar(100)
+  sortOrder Int      @default(0)
+  createdBy Int?
+  creator   Teacher? @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions Question[]
+
+  @@unique([subjectId, name])
+  @@index([subjectId, sortOrder])
+}
+
 // ============================================================
 // 身份与班级模块
 // ============================================================
 
 model Teacher {
-  id           Int      @id @default(autoincrement())
-  username     String   @unique // 登录账号
+  id           Int         @id @default(autoincrement())
+  username     String      @unique // 登录账号
   passwordHash String // bcrypt 哈希，绝不存明文
   name         String
-  isAdmin      Boolean  @default(false) // true = 超级管理员（不独立建表）
-  createdAt    DateTime @default(now())
+  isAdmin      Boolean     @default(false) // true = 超级管理员（不独立建表）
+  departmentId Int?
+  department   Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdAt    DateTime    @default(now())
 
-  classes       Class[] // 我创建的班级（Class.teacherId）
-  teaching      ClassTeacher[] // 我授课的班级（M2M 关联）
-  questionBanks QuestionBank[]
-  exams         Exam[]
+  classes         Class[] // 我创建的班级（Class.teacherId）
+  teaching        ClassTeacher[] // 我授课的班级（M2M 关联）
+  questionBanks   QuestionBank[]
+  bankMemberships QuestionBankMember[]
+  savedBanks      TeacherSavedBank[]
+  papers          Paper[]
+  paperMemberships PaperMember[]
+  savedPapers     TeacherSavedPaper[]
+  createdSubjects Subject[]
+  createdChapters CourseChapter[]
+  exams           Exam[]
+
+  @@index([departmentId])
 }
 
 model Student {
@@ -65,9 +140,11 @@ model Student {
   deletedAt    DateTime? // 预留：软删除（一期不强制使用）
   createdAt    DateTime  @default(now())
 
-  enrollments    Enrollment[]
-  attempts       Attempt[]
-  wrongQuestions WrongQuestion[]
+  enrollments      Enrollment[]
+  attempts         Attempt[]
+  wrongQuestions   WrongQuestion[]
+  questionProgress StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
 }
 
 model Class {
@@ -112,15 +189,70 @@ model Enrollment {
 // ============================================================
 
 model QuestionBank {
-  id          Int        @id @default(autoincrement())
-  name        String
-  description String?    @db.Text
-  subject     String? // 科目/课程（二期升级为独立课程表）
-  createdBy   Int // 创建教师 id
-  teacher     Teacher    @relation(fields: [createdBy], references: [id])
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
-  questions   Question[]
+  id                    Int         @id @default(autoincrement())
+  name                  String
+  description           String?     @db.Text
+  subject               String? // 迁移过渡期保留；应用层统一读写 subjectId
+  subjectId             Int?
+  subjectRef            Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  departmentId          Int?
+  department            Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  createdBy             Int // 创建教师 id
+  teacher               Teacher     @relation(fields: [createdBy], references: [id])
+  isPinned              Boolean     @default(false) // 创建者置顶状态
+  allowSelfPractice     Boolean     @default(false) // 默认关闭，须由教师主动开启后才对学生开放自主刷题
+  copiedFromId          Int? // 弱引用：复制来源题库 ID
+  copiedFromTeacherName String? // 快照：复制来源教师姓名（原库删后仍保留溯源展示）
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+
+  questions        Question[]
+  members          QuestionBankMember[]
+  departmentShares QuestionBankDepartmentShare[]
+  savedBy          TeacherSavedBank[]
+  selfPracticeLogs SelfPracticeLog[]
+
+  @@index([createdBy, isPinned])
+  @@index([departmentId])
+  @@index([subjectId])
+}
+
+model QuestionBankMember {
+  bankId    Int
+  teacherId Int
+  role      ResourceMemberRole @default(VIEWER)
+  createdAt DateTime           @default(now())
+
+  bank    QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  teacher Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([bankId, teacherId])
+  @@index([teacherId])
+}
+
+model QuestionBankDepartmentShare {
+  bankId       Int
+  departmentId Int
+  createdAt    DateTime @default(now())
+
+  bank       QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  department Department   @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([bankId, departmentId])
+  @@index([departmentId])
+}
+
+model TeacherSavedBank {
+  teacherId Int
+  bankId    Int
+  isPinned  Boolean  @default(false) // 收藏者独立的置顶状态
+  createdAt DateTime @default(now())
+
+  teacher Teacher      @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  bank    QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+
+  @@id([teacherId, bankId])
+  @@index([teacherId, isPinned])
 }
 
 model Question {
@@ -135,9 +267,11 @@ model Question {
   difficulty Difficulty   @default(MEDIUM)
   analysis   String?      @db.Text
 
-  // 归属维度（一期平铺冗余 String，二期 knowledgePoint 升多对多）
+  // 归属维度（一期平铺冗余 String，二期 knowledgePoint 升多对多；unit 与 chapter 同步）
   textbook       String?
   unit           String?
+  chapterId      Int?
+  chapter        CourseChapter? @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   knowledgePoint String?
 
   // 导入 / 运维字段
@@ -150,12 +284,15 @@ model Question {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  knowledgePoints QuestionKnowledgePoint[] // 二期
+  knowledgePoints  QuestionKnowledgePoint[] // 二期
+  studentProgress  StudentQuestionProgress[]
+  selfPracticeLogs SelfPracticeLog[]
 
   @@unique([bankId, contentHash]) // 库内去重；允许同题进多个题库
   @@index([type])
   @@index([difficulty])
   @@index([importBatchId])
+  @@index([chapterId])
 }
 
 // ===== 以下为二期预留，一期先建表避免后续迁移 =====
@@ -175,6 +312,95 @@ model QuestionKnowledgePoint {
 }
 
 // ============================================================
+// 独立试卷库模块（沉淀标准试卷层）
+// ============================================================
+
+model Paper {
+  id                    Int         @id @default(autoincrement())
+  name                  String      @db.VarChar(100)
+  description           String?     @db.Text
+  departmentId          Int?
+  department            Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  subjectId             Int?
+  subjectRef            Subject?    @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  createdBy             Int
+  teacher               Teacher     @relation(fields: [createdBy], references: [id])
+  isPinned              Boolean     @default(false)
+  blueprint             Json? // { mode, bankIds[], rules[] }
+  copiedFromId          Int?
+  copiedFromTeacherName String?
+  createdAt             DateTime    @default(now())
+  updatedAt             DateTime    @updatedAt
+  deletedAt             DateTime? // 软删除或归档
+
+  questions        PaperQuestion[]
+  members          PaperMember[]
+  departmentShares PaperDepartmentShare[]
+  savedBy          TeacherSavedPaper[]
+  exams            Exam[]
+
+  @@index([createdBy, deletedAt])
+  @@index([departmentId, deletedAt])
+  @@index([subjectId])
+}
+
+model PaperMember {
+  paperId   Int
+  teacherId Int
+  role      ResourceMemberRole @default(VIEWER)
+  createdAt DateTime           @default(now())
+
+  paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@id([paperId, teacherId])
+  @@index([teacherId])
+}
+
+model PaperDepartmentShare {
+  paperId      Int
+  departmentId Int
+  createdAt    DateTime @default(now())
+
+  paper      Paper      @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([paperId, departmentId])
+  @@index([departmentId])
+}
+
+model PaperQuestion {
+  id             Int          @id @default(autoincrement())
+  paperId        Int
+  paper          Paper        @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  sourceId       Int? // 溯源原题 id（弱引用）
+  sourceBankId   Int? // 溯源题库 id（弱引用，支持展示题目来源）
+  sourceBankName String? // 来源题库名称快照
+  order          Int
+  score          Float
+  type           QuestionType
+  stem           String       @db.Text
+  options        Json?
+  answer         Json
+  analysis       String?      @db.Text
+
+  @@index([paperId, order])
+}
+
+model TeacherSavedPaper {
+  teacherId Int
+  paperId   Int
+  isPinned  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  paper   Paper   @relation(fields: [paperId], references: [id], onDelete: Cascade)
+
+  @@id([teacherId, paperId])
+  @@index([teacherId, isPinned])
+}
+
+// ============================================================
 // 考试 / 试卷模块（快照层）
 // ============================================================
 
@@ -185,11 +411,16 @@ model Exam {
   allowRepeat      Boolean   @default(false) // 是否可重复练习
   repeatLimit      Int? // 可重做次数（null=不限）
   deadline         DateTime? // 截止时间（可空）
+  closedAt         DateTime? // 手动结束/收卷时间（null=未手动结束）
   timeLimitSec     Int? // 单次作答时长上限（秒），null=不限时
   shuffleQuestions Boolean   @default(false)
   shuffleOptions   Boolean   @default(false)
   createdBy        Int
   teacher          Teacher   @relation(fields: [createdBy], references: [id])
+  subjectId        Int?
+  subjectRef       Subject?  @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+  paperId          Int? // 关联来源标准试卷（可空；快速组卷未存试卷库时为 null；试卷删除时 SetNull）
+  paper            Paper?    @relation(fields: [paperId], references: [id], onDelete: SetNull)
   blueprint        Json? // 组卷蓝图快照（{mode, rules[]}）；整库组卷为 null，仅供审计/回看
   createdAt        DateTime  @default(now())
   deletedAt        DateTime? // 已有作答时软删除
@@ -197,15 +428,21 @@ model Exam {
   examQuestions ExamQuestion[]
   classes       ExamClass[]
   attempts      Attempt[]
+
+  @@index([subjectId])
+  @@index([paperId])
+  @@index([createdBy, deletedAt])
 }
 
 model ExamQuestion {
-  id       Int   @id @default(autoincrement())
-  examId   Int
-  exam     Exam  @relation(fields: [examId], references: [id], onDelete: Cascade)
-  sourceId Int? // 溯源原题 id（弱引用，原题删除不影响卷面）
-  order    Int
-  score    Float // 卷面级分值（权威分值）
+  id             Int     @id @default(autoincrement())
+  examId         Int
+  exam           Exam    @relation(fields: [examId], references: [id], onDelete: Cascade)
+  sourceId       Int? // 溯源原题 id（弱引用，原题删除不影响卷面）
+  sourceBankId   Int? // 跨库组卷时记录题目来自哪个题库（弱引用）
+  sourceBankName String? // 来源题库名称快照
+  order          Int
+  score          Float // 卷面级分值（权威分值）
 
   // ↓ 组卷时从 Question 复制的快照字段 ↓
   type     QuestionType
@@ -275,4 +512,49 @@ model WrongQuestion {
   updatedAt      DateTime     @updatedAt
 
   @@unique([studentId, examQuestionId])
+}
+
+// ============================================================
+// 学生自主刷题进度模块（Stage 4 启用）
+// ============================================================
+
+model StudentQuestionProgress {
+  id              Int      @id @default(autoincrement())
+  studentId       Int
+  questionId      Int
+  subjectId       Int? // 冗余字段，便于按科目直接聚合学生刷题掌握度
+  attemptCount    Int      @default(0)
+  correctCount    Int      @default(0)
+  lastChosen      Json? // 数组契约，同 AnswerItem.chosen
+  lastResult      Boolean?
+  isMastered      Boolean  @default(false)
+  isFlagged       Boolean  @default(false) // 自主刷题标旗状态
+  lastPracticedAt DateTime @default(now())
+
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  subject  Subject? @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@unique([studentId, questionId])
+  @@index([studentId, subjectId, isMastered])
+}
+
+model SelfPracticeLog {
+  id          Int      @id @default(autoincrement())
+  studentId   Int
+  questionId  Int
+  bankId      Int
+  subjectId   Int?
+  isCorrect   Boolean
+  durationSec Int      @default(0) // 单题活跃用时（秒，服务端封顶 300）
+  createdAt   DateTime @default(now())
+
+  student  Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  question Question     @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  bank     QuestionBank @relation(fields: [bankId], references: [id], onDelete: Cascade)
+  subject  Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
+
+  @@index([studentId, createdAt])
+  @@index([bankId, createdAt])
+  @@index([subjectId, createdAt])
 }

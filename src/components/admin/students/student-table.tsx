@@ -80,7 +80,7 @@ export function StudentTable({ students, classes }: { students: Student[]; class
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container-lowest">
+      <div className="overflow-x-auto rounded-2xl border border-outline-variant/60 bg-surface-container-lowest">
         {selected.size > 0 && (
           <div className="flex items-center justify-between border-b border-outline-variant/50 bg-primary-container/40 px-4 py-2.5">
             <span className="text-sm text-on-surface">已选 {selected.size} 名学生</span>

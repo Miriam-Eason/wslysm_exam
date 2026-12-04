@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>班级管理 · 无锡旅游商贸助考宝</title>
+<link rel="stylesheet" href="./assets/base.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/b2.css?v=20261118-5">
+<link rel="stylesheet" href="./assets/stage1-shared.css?v=20261118-5">
+</head>
+<body>
+<div class="app-shell">
+  <div class="nav-scrim" id="navScrim"></div>
+  <aside class="sidebar" id="sidebar" data-role="teacher" data-active="classes"></aside>
+
+  <main class="workspace">
+    <div class="workspace-inner">
+      <header class="mobile-head" id="mobileHead"></header>
+
+      <header class="page-head">
+        <div class="title-line">
+          <h1>班级管理</h1>
+          <span class="count-label" id="classCountLabel">3 个授课班级</span>
+        </div>
+        <div class="page-actions">
+          <button class="button outline" id="joinClassBtn" type="button"><span data-icon="plus"></span><span>加入全校已有班级</span></button>
+          <button class="button primary" id="createClassBtn" type="button"><span data-icon="plus"></span><span class="new-label">新建班级</span></button>
+        </div>
+      </header>
+
+      <section class="section-card">
+        <div class="section-card-head">
+          <h2>我授课的班级</h2>
+          <span style="color:var(--muted);font-size:12px">班级为全校唯一实体，任意授课教师可查看花名册并发布考试</span>
+        </div>
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>班级名称</th>
+                <th>创建教师</th>
+                <th>授课教师团队</th>
+                <th>学生人数</th>
+                <th>权限</th>
+                <th class="actions-cell">操作</th>
+              </tr>
+            </thead>
+            <tbody id="classTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="joinClassDialog">
+  <div class="dialog-head">
+    <h2 class="dialog-title">加入全校已有班级</h2>
+    <button class="dialog-close" type="button" data-close-dialog="joinClassDialog" aria-label="关闭"><span data-icon="x"></span></button>
+  </div>
+  <div class="dialog-body" id="joinClassList"></div>
+  <div class="dialog-footer">
+    <button class="button outline" type="button" data-close-dialog="joinClassDialog">完成</button>
+  </div>
+</dialog>
+
+<dialog id="createClassDialog">
+  <form id="createClassForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">新建班级</h2>
+      <button class="dialog-close" type="button" data-close-dialog="createClassDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="newClassName">班级名称（全校唯一）</label>
+        <input id="newClassName" required placeholder="例如：25酒店管理3班">
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="createClassDialog">取消</button>
+      <button class="button primary" type="submit">创建</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- 班级学生花名册弹窗 -->
+<dialog id="rosterDialog" style="width:min(680px, calc(100vw - 24px))">
+  <div class="dialog-head">
+    <div>
+      <h2 class="dialog-title" id="rosterTitle">班级花名册</h2>
+      <div style="font-size:12px;color:var(--muted)" id="rosterSub"></div>
+    </div>
+    <button class="dialog-close" type="button" data-close-dialog="rosterDialog" aria-label="关闭"><span data-icon="x"></span></button>
+  </div>
+  <div class="dialog-body">
+    <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+      <input id="rosterSearch" type="search" placeholder="按学号或姓名检索…" style="flex:1;min-width:180px;height:36px;border:1px solid var(--border);border-radius:8px;padding:0 10px;font-size:13px">
+      <button class="button small outline" type="button" id="rosterImportBtn"><span data-icon="upload"></span><span>导入新生 (演示 +3 名)</span></button>
+    </div>
+    <div class="data-table-wrap" style="max-height:360px;overflow:auto;border:1px solid var(--border);border-radius:10px">
+      <table class="data-table" style="min-width:520px">
+        <thead>
+          <tr><th>学号</th><th>姓名</th><th>密码状态</th><th>练测次数</th><th>平均分</th><th class="actions-cell">操作</th></tr>
+        </thead>
+        <tbody id="rosterBody"></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="dialog-footer">
+    <a class="button outline" id="rosterPublishExamBtn" href="./exam-create.html"><span data-icon="zap"></span><span>给本班发考试</span></a>
+    <button class="button primary" type="button" data-close-dialog="rosterDialog">完成</button>
+  </div>
+</dialog>
+
+<!-- 班级管理弹窗（改名与授权） -->
+<dialog id="manageClassDialog">
+  <form id="manageClassForm">
+    <div class="dialog-head">
+      <h2 class="dialog-title">管理班级信息</h2>
+      <button class="dialog-close" type="button" data-close-dialog="manageClassDialog" aria-label="关闭"><span data-icon="x"></span></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label for="manageClassName">班级名称</label>
+        <input id="manageClassName" required maxlength="60">
+      </div>
+      <div class="field">
+        <label>共同授课教师（ClassTeacher）</label>
+        <div id="manageCoTeachers" style="font-size:13px;color:var(--muted);padding:8px 10px;border-radius:8px;background:var(--surface-low)"></div>
+      </div>
+    </div>
+    <div class="dialog-footer">
+      <button class="button outline" type="button" data-close-dialog="manageClassDialog">取消</button>
+      <button class="button primary" type="submit">保存设置</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+<script src="./assets/demo-data.js?v=20261118-5"></script>
+<script src="./assets/exam-data.js?v=20261118-5"></script>
+<script src="./assets/app-store.js?v=20261118-5"></script>
+<script src="./assets/shell.js?v=20261118-5"></script>
+<script>
+(() => {
+  const { generateClassRoster, escapeHtml, normalize } = window.DEMO;
+  const STORE = window.APP_STORE;
+  const storeState = STORE.get();
+  const classes = storeState.classes;
+  const { initShell, showToast, openModal } = window.STAGE_SHELL;
+  initShell();
+
+  let currentRosterClassId = null;
+  let managingClassId = null;
+
+  function render() {
+    const teaching = classes.filter((c) => c.teaches);
+    document.getElementById("classCountLabel").textContent = `${teaching.length} 个授课班级`;
+    document.getElementById("classTableBody").innerHTML = teaching.map((c) => {
+      const roster = STORE.getRoster(c.id);
+      c.studentCount = roster.length;
+      return `
+      <tr>
+        <td style="font-weight:650">${escapeHtml(c.name)}</td>
+        <td>${escapeHtml(c.creatorName)}</td>
+        <td>${escapeHtml((c.coTeachers || [c.creatorName]).join("、"))}</td>
+        <td class="num">${roster.length} 人</td>
+        <td><span class="pill-badge ${c.isCreator ? "primary" : "dept"}">${c.isCreator ? "创建者" : "授课教师"}</span></td>
+        <td class="actions-cell">
+          <button class="button small outline" type="button" data-open-roster="${c.id}">学生名单 (${roster.length})</button>
+          <a class="button small outline" href="./exam-create.html?classId=${c.id}">发考试</a>
+          ${c.isCreator ? `<button class="button small ghost" type="button" data-manage-class="${c.id}">管理</button>` : ""}
+        </td>
+      </tr>
+    `;
+    }).join("");
+
+    const joinable = classes.filter((c) => !c.teaches);
+    document.getElementById("joinClassList").innerHTML = joinable.length
+      ? joinable.map((c) => `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--surface-high)">
+            <div><strong>${escapeHtml(c.name)}</strong><div style="font-size:12px;color:var(--muted)">创建者：${escapeHtml(c.creatorName)} · ${STORE.getRoster(c.id).length} 人</div></div>
+            <button class="button small primary" type="button" data-join-id="${c.id}">加入授课</button>
+          </div>
+        `).join("")
+      : '<p class="dialog-note">已加入全部演示班级。</p>';
+  }
+
+  function renderRosterTable() {
+    const cls = classes.find((c) => c.id === currentRosterClassId);
+    if (!cls) return;
+    const roster = STORE.getRoster(cls.id);
+    cls.studentCount = roster.length;
+    const q = normalize(document.getElementById("rosterSearch").value);
+    const list = roster.filter((s) => !q || normalize(`${s.studentNo} ${s.name}`).includes(q));
+    document.getElementById("rosterTitle").textContent = `${cls.name} · 学生花名册`;
+    document.getElementById("rosterSub").textContent = `创建教师：${cls.creatorName} · 共 ${roster.length} 人（当前显示 ${list.length} 人）`;
+    document.getElementById("rosterPublishExamBtn").href = `./exam-create.html?classId=${cls.id}`;
+    document.getElementById("rosterBody").innerHTML = list.map((s) => `
+      <tr>
+        <td class="num">${escapeHtml(s.studentNo)}</td>
+        <td style="font-weight:650">${escapeHtml(s.name)}</td>
+        <td><span class="pill-badge ${s.mustResetPwd ? "warn" : "success"}">${s.mustResetPwd ? "未改密" : "已改密"}</span></td>
+        <td class="num">${s.attemptCount}</td>
+        <td class="num">${s.avgScore}</td>
+        <td class="actions-cell">
+          <button class="button small ghost" type="button" data-reset-stu="${s.id}">重置密码</button>
+        </td>
+      </tr>
+    `).join("");
+  }
+
+  document.getElementById("joinClassBtn").addEventListener("click", () => {
+    openModal(document.getElementById("joinClassDialog"));
+  });
+  document.getElementById("createClassBtn").addEventListener("click", () => {
+    document.getElementById("newClassName").value = "";
+    openModal(document.getElementById("createClassDialog"));
+  });
+  document.getElementById("joinClassList").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-join-id]");
+    if (!btn) return;
+    const item = classes.find((c) => c.id === Number(btn.dataset.joinId));
+    if (item) {
+      item.teaches = true;
+      if (!item.coTeachers.includes("陈瑜")) item.coTeachers.push("陈瑜");
+      STORE.save();
+      showToast(`已将「${item.name}」加入授课列表`);
+      render();
+    }
+  });
+  document.getElementById("createClassForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = document.getElementById("newClassName").value.trim();
+    if (!name) return;
+    const newId = classes.reduce((m, c) => Math.max(m, c.id), 10) + 1;
+    const newCls = { id: newId, name, studentCount: 6, creatorName: "陈瑜", coTeachers: ["陈瑜"], isCreator: true, teaches: true };
+    const rows = generateClassRoster(newCls);
+    storeState.rosters[newCls.id] = rows;
+    storeState.students.unshift(...rows);
+    classes.unshift(newCls);
+    STORE.save();
+    document.getElementById("createClassDialog").close();
+    showToast(`已创建班级「${name}」（已附带 6 名演示新生）`);
+    render();
+  });
+
+  document.getElementById("classTableBody").addEventListener("click", (e) => {
+    const rBtn = e.target.closest("[data-open-roster]");
+    if (rBtn) {
+      currentRosterClassId = Number(rBtn.dataset.openRoster);
+      document.getElementById("rosterSearch").value = "";
+      renderRosterTable();
+      openModal(document.getElementById("rosterDialog"));
+      return;
+    }
+    const mBtn = e.target.closest("[data-manage-class]");
+    if (mBtn) {
+      managingClassId = Number(mBtn.dataset.manageClass);
+      const cls = classes.find((c) => c.id === managingClassId);
+      if (!cls) return;
+      document.getElementById("manageClassName").value = cls.name;
+      document.getElementById("manageCoTeachers").textContent = (cls.coTeachers || [cls.creatorName]).join("、");
+      openModal(document.getElementById("manageClassDialog"));
+    }
+  });
+
+  document.getElementById("rosterSearch").addEventListener("input", renderRosterTable);
+  document.getElementById("rosterImportBtn").addEventListener("click", () => {
+    const cls = classes.find((c) => c.id === currentRosterClassId);
+    if (!cls) return;
+    const roster = STORE.getRoster(cls.id);
+    const nextNo = roster.length + 1;
+    ["沈思琪", "杨泽宇", "韩诺依"].forEach((nm, i) => {
+      const stu = {
+        id: Date.now() + i,
+        studentNo: `2026${String(cls.id).padStart(2, "0")}${String(nextNo + i).padStart(3, "0")}`,
+        name: nm,
+        classId: cls.id,
+        className: cls.name,
+        mustResetPwd: true,
+        attemptCount: 0,
+        avgScore: "—",
+      };
+      roster.unshift(stu);
+      storeState.students.unshift(stu);
+    });
+    cls.studentCount = roster.length;
+    STORE.save();
+    showToast(`已模拟导入 3 名新生至「${cls.name}」`);
+    renderRosterTable();
+    render();
+  });
+  document.getElementById("rosterBody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-reset-stu]");
+    if (!btn) return;
+    const roster = STORE.getRoster(currentRosterClassId);
+    const stu = roster.find((s) => s.id === Number(btn.dataset.resetStu));
+    if (stu) {
+      stu.mustResetPwd = true;
+      const flat = storeState.students.find((s) => s.id === stu.id || s.studentNo === stu.studentNo);
+      if (flat) flat.mustResetPwd = true;
+      STORE.save();
+      showToast(`已重置「${stu.name}」密码为默认密码 wxls12345`);
+      renderRosterTable();
+    }
+  });
+  document.getElementById("manageClassForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const cls = classes.find((c) => c.id === managingClassId);
+    if (!cls) return;
+    cls.name = document.getElementById("manageClassName").value.trim() || cls.name;
+    STORE.getRoster(cls.id).forEach((s) => { s.className = cls.name; });
+    storeState.students.forEach((s) => { if (s.classId === cls.id) s.className = cls.name; });
+    STORE.save();
+    document.getElementById("manageClassDialog").close();
+    showToast(`已更新班级「${cls.name}」设置`);
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
