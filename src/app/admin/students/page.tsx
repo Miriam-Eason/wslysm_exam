@@ -100,6 +100,7 @@ export default async function AdminStudentsPage({
             <Link
               key={value}
               href={qs({ deleted: value === "active" ? undefined : value, page: undefined })}
+              prefetch={false}
               className={`rounded-full px-3 py-1.5 transition ${
                 deleted === value
                   ? "bg-primary-container text-primary"
@@ -154,7 +155,7 @@ function PagerLink({
     );
   }
   return (
-    <Link href={href} className={`${cls} text-on-surface hover:bg-surface-container-low`}>
+    <Link href={href} prefetch={false} className={`${cls} text-on-surface hover:bg-surface-container-low`}>
       {dir === "prev" && <ChevronLeft className="size-4" />}
       {label}
       {dir === "next" && <ChevronRight className="size-4" />}

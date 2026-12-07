@@ -17,7 +17,7 @@ const TEACHER_THEME_INIT_SCRIPT = `(function(){try{var k=${JSON.stringify(
 )};var p=window.localStorage.getItem(k);var pref=(p==="light"||p==="dark"||p==="system")?p:"system";var dark=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches;var resolved=pref==="system"?(dark?"dark":"light"):pref;var r=document.documentElement;r.setAttribute("data-theme",resolved);r.setAttribute("data-accent","blue");r.setAttribute("data-arc-radius","refined");}catch(e){}})();`;
 
 function NextArcLink({ href, ...rest }: ArcLinkProps) {
-  return <Link href={href} {...rest} />;
+  return <Link href={href} prefetch={false} {...rest} />;
 }
 
 function isThemePreference(value: string | null): value is ThemePreference {

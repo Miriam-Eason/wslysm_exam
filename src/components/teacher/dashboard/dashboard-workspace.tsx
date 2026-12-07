@@ -375,7 +375,7 @@ export function DashboardWorkspace({
         <article className={styles.panel} aria-label="进行中任务">
           <div className={styles.panelHeader}>
             <h2 className={styles.panelTitle}>进行中任务</h2>
-            <Link href={teacherRoutes.exams()} className={styles.panelLink}>
+            <Link href={teacherRoutes.exams()} prefetch={false} className={styles.panelLink}>
               <span>查看全部</span>
               <ChevronRight size={14} strokeWidth={1.75} aria-hidden={true} />
             </Link>
@@ -412,6 +412,7 @@ export function DashboardWorkspace({
                       <Link
                         key={exam.id}
                         href={teacherRoutes.examStats(exam.id)}
+                        prefetch={false}
                         className={styles.examRow}
                       >
                         <div className={styles.examTop}>
@@ -470,7 +471,7 @@ export function DashboardWorkspace({
         <article className={styles.panel} aria-label="各班学情速览">
           <div className={styles.panelHeader}>
             <h2 className={styles.panelTitle}>各班学情速览</h2>
-            <Link href={teacherRoutes.monitor()} className={styles.panelLink}>
+            <Link href={teacherRoutes.monitor()} prefetch={false} className={styles.panelLink}>
               <span>学情监控</span>
               <ChevronRight size={14} strokeWidth={1.75} aria-hidden={true} />
             </Link>
@@ -516,6 +517,7 @@ export function DashboardWorkspace({
                     <Link
                       key={cls.classId}
                       href={teacherRoutes.monitorByClass(cls.classId, range)}
+                      prefetch={false}
                       className={styles.classRow}
                     >
                       <div className={styles.classInfo}>

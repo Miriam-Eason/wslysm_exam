@@ -446,7 +446,7 @@ export function ClassesWorkspace({
         <div className={styles.listCard}>
           {myClasses.map((cls) => (
             <div key={cls.id} className={styles.classRow}>
-              <Link href={teacherRoutes.classDetail(cls.id)} className={styles.classMain}>
+              <Link href={teacherRoutes.classDetail(cls.id)} prefetch={false} className={styles.classMain}>
                 <span className={styles.className}>{cls.name}</span>
                 <span className={styles.classMeta}>
                   <span>

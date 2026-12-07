@@ -1407,6 +1407,7 @@ export function NewExamWorkspace({
                 <div className={styles.mobileHeaderLeft}>
                   <Link
                     href={teacherRoutes.exams()}
+                    prefetch={false}
                     className={styles.mobileBackLink}
                     aria-label="返回考试管理"
                   >

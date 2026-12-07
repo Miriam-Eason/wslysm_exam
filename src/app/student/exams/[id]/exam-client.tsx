@@ -67,6 +67,63 @@ function initFillBlanks(q: ExamQuestion): string[] {
   return Array<string>(n).fill("");
 }
 
+type JsonReadResult =
+  | { kind: "json"; data: Record<string, unknown> }
+  | { kind: "html" }
+  | { kind: "invalid" };
+
+async function readJsonOrDetectHtml(res: Response): Promise<JsonReadResult> {
+  const ct = res.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!ct.includes("application/json")) {
+    return { kind: "html" };
+  }
+  try {
+    const data = (await res.json()) as Record<string, unknown>;
+    return { kind: "json", data };
+  } catch {
+    return { kind: "invalid" };
+  }
+}
+
+function draftStorageKey(attemptId: number): string {
+  return `exam-draft:${attemptId}`;
+}
+
+function readLocalDraft(attemptId: number): Answers | null {
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey(attemptId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const out: Answers = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      const qId = Number(key);
+      if (Number.isFinite(qId) && Array.isArray(val)) {
+        out[qId] = val;
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDraft(attemptId: number, answers: Answers): void {
+  try {
+    window.localStorage.setItem(draftStorageKey(attemptId), JSON.stringify(answers));
+  } catch {
+    // ignore storage errors in private mode
+  }
+}
+
+function clearLocalDraft(attemptId: number): void {
+  try {
+    window.localStorage.removeItem(draftStorageKey(attemptId));
+  } catch {
+    // ignore storage errors in private mode
+  }
+}
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function ExamClient({ examId }: { examId: number }) {
@@ -74,6 +131,7 @@ export function ExamClient({ examId }: { examId: number }) {
   const [data, setData] = useState<AttemptData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [errorNeedsReload, setErrorNeedsReload] = useState(false);
   const [idx, setIdx] = useState(0);
   const [answers, setAnswers] = useState<Answers>({});
   const [elapsed, setElapsed] = useState(0);
@@ -92,6 +150,8 @@ export function ExamClient({ examId }: { examId: number }) {
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitted = useRef(false);
   const terminalRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const lastSavedAtRef = useRef(0);
   const doSubmitRef = useRef<() => Promise<void>>(async () => {});
 
   const stopTimers = useCallback(() => {
@@ -119,9 +179,23 @@ export function ExamClient({ examId }: { examId: number }) {
         const response = await fetch(`/api/student/exams/${examId}/attempt`, {
           method: "POST",
         });
-        const json = await response.json();
+        const parsed = await readJsonOrDetectHtml(response);
         if (cancelled) return;
-        if (!json.ok) {
+        if (parsed.kind === "html") {
+          setErrorNeedsReload(true);
+          setError("安全验证已过期，请刷新页面后继续作答");
+          return;
+        }
+        if (parsed.kind === "invalid") {
+          setError("加载响应异常，请重试");
+          return;
+        }
+        const json = parsed.data as {
+          ok?: boolean;
+          data?: AttemptData;
+          error?: { message?: string };
+        };
+        if (!json.ok || !json.data) {
           setError(json.error?.message ?? "无法加载考试");
           return;
         }
@@ -136,9 +210,24 @@ export function ExamClient({ examId }: { examId: number }) {
             init[question.id] = initFillBlanks(question);
           }
         }
+        const local = readLocalDraft(d.attemptId);
+        let hasLocalOverride = false;
+        if (local) {
+          for (const question of d.questions) {
+            if (isAnswered(question, local)) {
+              const localVal = local[question.id];
+              if (JSON.stringify(localVal) !== JSON.stringify(init[question.id])) {
+                init[question.id] = localVal;
+                hasLocalOverride = true;
+              }
+            }
+          }
+        }
         setData(d);
         setAnswers(init);
         answersRef.current = init;
+        dirtyRef.current = hasLocalOverride;
+        lastSavedAtRef.current = Date.now();
         elapsedRef.current = d.elapsedSec;
         setElapsed(d.elapsedSec);
         attemptIdRef.current = d.attemptId;
@@ -158,9 +247,11 @@ export function ExamClient({ examId }: { examId: number }) {
   function retryLoad() {
     terminalRef.current = false;
     autoSubmitted.current = false;
+    dirtyRef.current = false;
     setTerminalState(null);
     setLoading(true);
     setError(null);
+    setErrorNeedsReload(false);
     setReloadKey((key) => key + 1);
   }
 
@@ -185,12 +276,30 @@ export function ExamClient({ examId }: { examId: number }) {
           body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
         },
       );
-      const json = await r.json();
+      const parsed = await readJsonOrDetectHtml(r);
+      if (parsed.kind === "html") {
+        writeLocalDraft(attemptIdRef.current, answersRef.current);
+        setErrorNeedsReload(true);
+        setError("安全验证已过期，作答内容已暂存在本机，请刷新页面后重新交卷");
+        setSubmitting(false);
+        return;
+      }
+      if (parsed.kind === "invalid") {
+        setError("提交响应异常，请重试");
+        setSubmitting(false);
+        return;
+      }
+      const json = parsed.data as {
+        ok?: boolean;
+        error?: { message?: string; details?: { reason?: string } };
+      };
       if (json.ok) {
+        clearLocalDraft(attemptIdRef.current);
         router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
       } else {
-        const reason = json.error?.details?.reason as string | undefined;
+        const reason = json.error?.details?.reason;
         if (reason === "ATTEMPT_ALREADY_SUBMITTED") {
+          clearLocalDraft(attemptIdRef.current);
           router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
           return;
         }
@@ -244,8 +353,11 @@ export function ExamClient({ examId }: { examId: number }) {
 
   // ── Periodic save ──────────────────────────────────────────────────────────
 
-  const saveDraft = useCallback(async () => {
+  const saveDraft = useCallback(async (force = false) => {
     if (!attemptIdRef.current || terminalRef.current || autoSubmitted.current) return;
+    if (!force && !dirtyRef.current && Date.now() - lastSavedAtRef.current < 60000) {
+      return;
+    }
     const payload = Object.entries(answersRef.current)
       .filter(([, v]) => v != null)
       .map(([qId, chosen]) => ({ examQuestionId: Number(qId), chosen }));
@@ -255,12 +367,22 @@ export function ExamClient({ examId }: { examId: number }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
       });
-      const json = await res.json().catch(() => null);
-      if (!json || json.ok) return;
-      const reason = json.error?.details?.reason as string | undefined;
+      const parsed = await readJsonOrDetectHtml(res);
+      if (parsed.kind !== "json") return;
+      const json = parsed.data as {
+        ok?: boolean;
+        error?: { message?: string; details?: { reason?: string } };
+      };
+      if (json.ok) {
+        dirtyRef.current = false;
+        lastSavedAtRef.current = Date.now();
+        return;
+      }
+      const reason = json.error?.details?.reason;
       if (reason === "ATTEMPT_ALREADY_SUBMITTED") {
         stopTimers();
         terminalRef.current = true;
+        clearLocalDraft(attemptIdRef.current);
         setShowSubmit(false);
         setTerminalState({
           kind: "COLLECTED",
@@ -285,7 +407,9 @@ export function ExamClient({ examId }: { examId: number }) {
 
   useEffect(() => {
     if (!data || terminalState) return;
-    periodicRef.current = setInterval(saveDraft, 15000);
+    periodicRef.current = setInterval(() => {
+      void saveDraft();
+    }, 30000);
     return () => { if (periodicRef.current) clearInterval(periodicRef.current); };
   }, [data, saveDraft, terminalState]);
 
@@ -293,13 +417,17 @@ export function ExamClient({ examId }: { examId: number }) {
 
   const setAnswer = useCallback(
     (questionId: number, chosen: unknown) => {
-      setAnswers((prev) => {
-        const next = { ...prev, [questionId]: chosen };
-        answersRef.current = next;
-        return next;
-      });
+      const next = { ...answersRef.current, [questionId]: chosen };
+      answersRef.current = next;
+      setAnswers(next);
+      dirtyRef.current = true;
+      if (attemptIdRef.current) {
+        writeLocalDraft(attemptIdRef.current, next);
+      }
       if (debounceRef.current) clearTimeout(debounceRef.current);
-      debounceRef.current = setTimeout(saveDraft, 500);
+      debounceRef.current = setTimeout(() => {
+        void saveDraft();
+      }, 2500);
     },
     [saveDraft],
   );
@@ -328,7 +456,16 @@ export function ExamClient({ examId }: { examId: number }) {
       />
     );
   }
-  if (error) return <ErrorScreen message={error} onBack={() => router.push("/student")} onRetry={retryLoad} />;
+  if (error) {
+    return (
+      <ErrorScreen
+        message={error}
+        needsReload={errorNeedsReload}
+        onBack={() => router.push("/student")}
+        onRetry={retryLoad}
+      />
+    );
+  }
   if (!data) return null;
 
   const q = data.questions[idx];
@@ -369,7 +506,7 @@ export function ExamClient({ examId }: { examId: number }) {
         >
           <div className="flex h-14 items-center px-3">
             <button
-              onClick={() => { saveDraft(); router.push("/student"); }}
+              onClick={() => { void saveDraft(true); router.push("/student"); }}
               className="flex h-9 w-9 items-center justify-center rounded-full text-primary transition-all hover:bg-primary/10 active:scale-90"
             >
               <IcoChevLeft size={20} />
@@ -608,10 +745,12 @@ function LoadingScreen() {
 
 function ErrorScreen({
   message,
+  needsReload = false,
   onBack,
   onRetry,
 }: {
   message: string;
+  needsReload?: boolean;
   onBack: () => void;
   onRetry: () => void;
 }) {
@@ -632,11 +771,11 @@ function ErrorScreen({
           返回列表
         </button>
         <button
-          onClick={onRetry}
+          onClick={needsReload ? () => window.location.reload() : onRetry}
           className="rounded-full bg-primary px-5 py-2.5 text-[14px] font-semibold text-white transition-all hover:bg-primary/90 active:scale-95"
           style={{ boxShadow: "0 2px 12px rgba(0,122,255,0.28)" }}
         >
-          重试
+          {needsReload ? "刷新页面" : "重试"}
         </button>
       </div>
     </div>

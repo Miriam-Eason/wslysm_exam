@@ -1449,7 +1449,7 @@ export function BankDetailWorkspace({
           {/* 移动端顶部固定条 */}
           <div className={styles.mobileHeaderBar}>
             <div className={styles.mobileHeaderLeft}>
-              <Link href={teacherRoutes.banks()} className={styles.mobileBackLink} aria-label="返回题库管理">
+              <Link href={teacherRoutes.banks()} prefetch={false} className={styles.mobileBackLink} aria-label="返回题库管理">
                 <ArrowLeft size={18} strokeWidth={1.75} aria-hidden={true} />
               </Link>
               <div className={styles.mobileTitleGroup}>

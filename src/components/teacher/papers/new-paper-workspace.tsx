@@ -473,6 +473,7 @@ export function NewPaperWorkspace({
                 <div className={styles.mobileHeaderLeft}>
                   <Link
                     href={teacherRoutes.papers()}
+                    prefetch={false}
                     className={styles.mobileBackLink}
                     aria-label="返回试卷管理"
                   >

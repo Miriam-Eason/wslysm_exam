@@ -32,7 +32,7 @@ export default function Home() {
 
         <nav className={styles.grid} aria-label="登录入口">
           {PORTALS.map((portal) => (
-            <Link key={portal.href} href={portal.href} className={styles.card}>
+            <Link key={portal.href} href={portal.href} prefetch={false} className={styles.card}>
               <div className={styles.cardTop}>
                 <span className={styles.cardIdentity}>
                   {portal.kind === "student" ? (

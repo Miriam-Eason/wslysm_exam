@@ -39,6 +39,7 @@ export function StudentTabBar() {
             <Link
               key={tab.href}
               href={tab.href}
+              prefetch={false}
               className="flex flex-col items-center justify-center gap-1 transition-all duration-200 active:scale-90"
               style={{
                 background: active ? "rgba(0,122,255,0.10)" : "transparent",

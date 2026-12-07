@@ -87,7 +87,7 @@ export function PortalLoginCard({ initialRole }: { initialRole: PortalRole }) {
         </section>
 
         <div className={styles.footerRow}>
-          <Link href="/" className={styles.backLink}>
+          <Link href="/" prefetch={false} className={styles.backLink}>
             返回入口选择
           </Link>
         </div>

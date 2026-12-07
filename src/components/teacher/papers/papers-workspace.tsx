@@ -631,7 +631,7 @@ export function PapersWorkspace({
 
               return (
                 <div key={`${p.origin}-${p.id}`} className={styles.paperRow} role="listitem">
-                  <Link href={teacherRoutes.paperDetail(p.id)} className={styles.paperMain}>
+                  <Link href={teacherRoutes.paperDetail(p.id)} prefetch={false} className={styles.paperMain}>
                     <div className={styles.paperTitleLine}>
                       {p.isPinned && scope === "mine" && (
                         <Star
@@ -812,6 +812,7 @@ export function PapersWorkspace({
                       <>
                         <Link
                           href={teacherRoutes.publishExam(p.id)}
+                          prefetch={false}
                           className={styles.quietPublishLink}
                         >
                           <Send size={14} strokeWidth={1.75} aria-hidden={true} />

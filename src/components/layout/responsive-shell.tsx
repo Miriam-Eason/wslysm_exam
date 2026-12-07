@@ -41,7 +41,7 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col bg-surface-container-low">
       <div className="flex h-16 shrink-0 items-center px-5">
-        <Link href={rootHref} onClick={onNavigate} className="block w-full">
+        <Link href={rootHref} prefetch={false} onClick={onNavigate} className="block w-full">
           <Image
             src="/school-logo.png"
             alt="无锡旅游商贸助学宝"
@@ -64,6 +64,7 @@ function SidebarContent({
             <div key={item.href} className="flex flex-col gap-1">
               <Link
                 href={item.href}
+                prefetch={false}
                 onClick={onNavigate}
                 className={cn(
                   "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors",
@@ -85,6 +86,7 @@ function SidebarContent({
                     <Link
                       key={sub.href}
                       href={sub.href}
+                      prefetch={false}
                       onClick={onNavigate}
                       className="rounded-lg px-2.5 py-1.5 text-[13px] text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
                     >
@@ -112,6 +114,7 @@ function SidebarContent({
         {switchRole && (
           <Link
             href={switchRole.href}
+            prefetch={false}
             onClick={onNavigate}
             className="mb-2 flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-outline-variant/70 bg-surface-container-lowest px-3 text-xs font-semibold text-primary transition hover:bg-primary-container/50"
           >
@@ -167,7 +170,7 @@ export function ResponsiveSidebar(props: ResponsiveSidebarProps) {
           <Menu className="size-5" />
         </button>
 
-        <Link href={props.rootHref} className="flex items-center">
+        <Link href={props.rootHref} prefetch={false} className="flex items-center">
           <Image
             src="/school-logo.png"
             alt="无锡旅游商贸助学宝"

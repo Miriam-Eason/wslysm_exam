@@ -392,6 +392,7 @@ export function SubjectDetailClient({
         <div className="flex items-center gap-2.5">
           <Link
             href="/student"
+            prefetch={false}
             className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-2xl bg-white/80 text-on-surface shadow-xs transition active:scale-95"
             aria-label="返回科目列表"
           >

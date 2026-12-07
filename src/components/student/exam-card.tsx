@@ -270,6 +270,7 @@ export function StudentExamCard({
             exam.latestAttemptId && (
               <Link
                 href={`/student/exams/${exam.id}/result?attemptId=${exam.latestAttemptId}`}
+                prefetch={false}
                 className="rounded-xl px-3 py-2 text-[13px] font-medium text-primary transition hover:bg-primary/5"
               >
                 查看成绩

@@ -176,6 +176,7 @@ export function StudentHomeClient({ studentName }: { studentName: string }) {
                     <Link
                       key={t.id}
                       href={`/student/exams/${t.id}`}
+                      prefetch={false}
                       className="flex items-center justify-between gap-3 rounded-2xl bg-white/85 px-3.5 py-2.5 transition active:scale-[0.98]"
                     >
                       <div className="min-w-0 flex-1">
@@ -241,6 +242,7 @@ export function StudentHomeClient({ studentName }: { studentName: string }) {
                     <Link
                       key={sub.key}
                       href={`/student/subjects/${encodeURIComponent(sub.key)}`}
+                      prefetch={false}
                       className="block rounded-3xl p-4 transition-all duration-150 active:scale-[0.985]"
                       style={{
                         background: "rgba(255,255,255,0.8)",

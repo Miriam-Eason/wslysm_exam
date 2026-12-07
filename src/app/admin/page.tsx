@@ -65,7 +65,7 @@ export default async function AdminHome() {
         {stats.map((s) => {
           const Icon = s.icon;
           return (
-            <Link key={s.label} href={s.href} className="block">
+            <Link key={s.label} href={s.href} prefetch={false} className="block">
               <Card className="h-full p-4 transition hover:-translate-y-0.5 hover:shadow-[0_10px_36px_rgba(0,91,193,0.10)]">
                 <div className="flex items-center justify-between">
                   <div className="flex size-9 items-center justify-center rounded-xl bg-primary-container text-primary">
@@ -86,7 +86,7 @@ export default async function AdminHome() {
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-on-surface">各系部资源分布</h2>
-          <Link href="/admin/departments" className="text-sm font-medium text-primary hover:underline">
+          <Link href="/admin/departments" prefetch={false} className="text-sm font-medium text-primary hover:underline">
             前往系部与科目治理
           </Link>
         </div>
@@ -131,6 +131,7 @@ export default async function AdminHome() {
           <div className="mt-4">
             <Link
               href="/admin/departments"
+              prefetch={false}
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-medium text-on-primary transition hover:bg-primary/90"
             >
               <Building2 className="size-4" />
@@ -146,6 +147,7 @@ export default async function AdminHome() {
           <div className="mt-4">
             <Link
               href="/admin/teachers"
+              prefetch={false}
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-medium text-on-primary transition hover:bg-primary/90"
             >
               <GraduationCap className="size-4" />
@@ -161,6 +163,7 @@ export default async function AdminHome() {
           <div className="mt-4">
             <Link
               href="/admin/students"
+              prefetch={false}
               className="inline-flex h-9 items-center gap-2 rounded-lg bg-primary px-3.5 text-sm font-medium text-on-primary transition hover:bg-primary/90"
             >
               <Users className="size-4" />

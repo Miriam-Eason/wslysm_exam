@@ -723,7 +723,7 @@ export function BanksWorkspace({
 
               return (
                 <div key={`${b.origin}-${b.id}`} className={styles.bankRow} role="listitem">
-                  <Link href={teacherRoutes.bankDetail(b.id)} className={styles.bankMain}>
+                  <Link href={teacherRoutes.bankDetail(b.id)} prefetch={false} className={styles.bankMain}>
                     <div className={styles.bankTitleLine}>
                       {b.isPinned && scope === "mine" && (
                         <Star

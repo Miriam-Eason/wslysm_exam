@@ -201,7 +201,7 @@ export function TeacherShell({
       <div className={styles.shell}>
         <aside className={styles.desktopNav} aria-label="教师端导航">
           <div className={styles.brandBar}>
-            <Link href={teacherRoutes.dashboard()} className={styles.brandLink}>
+            <Link href={teacherRoutes.dashboard()} prefetch={false} className={styles.brandLink}>
               <span className={styles.brandMark}>
                 <GraduationCap size={20} strokeWidth={1.75} aria-hidden={true} />
               </span>
@@ -217,6 +217,7 @@ export function TeacherShell({
                 <Link
                   key={item.id}
                   href={item.href}
+                  prefetch={false}
                   className={styles.navLink}
                   data-active={isActive ? "true" : undefined}
                 >
@@ -345,6 +346,7 @@ export function TeacherShell({
                     >
                       <Link
                         href={item.href}
+                        prefetch={false}
                         className={styles.mobileNavPill}
                         data-active={isActive ? "true" : undefined}
                         onClick={() => onMobileNavOpenChange(false)}

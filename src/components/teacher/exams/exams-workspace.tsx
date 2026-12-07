@@ -763,7 +763,7 @@ export function ExamsWorkspace({
                   className={styles.examRow}
                   data-archived={st === "archived" ? "true" : undefined}
                 >
-                  <Link href={teacherRoutes.examStats(e.id)} className={styles.examMain}>
+                  <Link href={teacherRoutes.examStats(e.id)} prefetch={false} className={styles.examMain}>
                     <div className={styles.examTitleLine}>
                       <span className={styles.statusDot} data-status={st} aria-hidden="true" />
                       <span className={styles.examTitle}>{e.name}</span>
