@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { Transition } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -89,13 +90,13 @@ const RevealClock = createContext<Clock | null>(null);
 function RiseText({ text, reduced, direction = 1 }: { text: string; reduced: boolean; direction?: number }) {
   return <span className={styles.rise} aria-hidden="true">
     <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-      <motion.span key={text} className={styles.riseLine} custom={direction}
+      <m.span key={text} className={styles.riseLine} custom={direction}
         variants={{
           from: (dir: number) => reduced ? { opacity: 0 } : { opacity: 0, y: `${.3 * dir}em`, filter: `blur(${motionTokens.blur.soft}px)` },
           to: { opacity: 1, y: "0em", filter: "blur(0px)" },
           gone: (dir: number) => reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: `${-.3 * dir}em`, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.fast, ease: standard } },
         }}
-        initial="from" animate="to" exit="gone" transition={{ duration: reduced ? motionTokens.duration.instant : motionTokens.duration.standard, ease: enter }}>{text}</motion.span>
+        initial="from" animate="to" exit="gone" transition={{ duration: reduced ? motionTokens.duration.instant : motionTokens.duration.standard, ease: enter }}>{text}</m.span>
     </AnimatePresence>
   </span>;
 }
@@ -131,12 +132,12 @@ function relative(time: number, now: number, labels?: { now?: string; minuteUnit
 /** A day's section. A new day opens from nothing and pushes the older days down; it clips only while it grows. */
 function DaySection({ id, fresh, reduced, children }: { id: string; fresh: boolean; reduced: boolean; children: ReactNode }) {
   const [entering, setEntering] = useState(fresh);
-  return <motion.section className={styles.group} aria-labelledby={id} data-entering={entering || undefined}
+  return <m.section className={styles.group} aria-labelledby={id} data-entering={entering || undefined}
     initial={fresh ? { height: 0, opacity: 0 } : false} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: reduced ? motionTokens.duration.instant : motionTokens.duration.exit, ease: standard } }}
     transition={reduced ? { duration: motionTokens.duration.fast } : { height: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.standard, ease: enter } }}
     onAnimationComplete={() => setEntering(false)}>
     {children}
-  </motion.section>;
+  </m.section>;
 }
 
 function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { row: Row; last: boolean; expanded: boolean; onToggle: () => void; timeLabel: string; timeFull: string }) {
@@ -154,16 +155,16 @@ function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { r
   const tone = row.avatar ? undefined : row.tone ?? "neutral";
   const Trigger = row.detail ? "button" : "div";
 
-  return <motion.li className={styles.item} data-entering={entering || undefined}
+  return <m.li className={styles.item} data-entering={entering || undefined}
     initial={fresh ? { height: 0 } : false} animate={{ height: "auto" }} exit={{ height: 0, opacity: 0, transition: reduced ? { duration: motionTokens.duration.instant } : { height: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.instant } } }}
     transition={reduced ? { duration: 0 } : motionTokens.spring.smooth} onAnimationComplete={() => setEntering(false)}
     onViewportEnter={() => setRevealDelay(current => current ?? clock.schedule())} viewport={{ once: true, amount: .2 }}>
-    <motion.span className={styles.marker} data-tone={tone} aria-hidden="true" initial={{ scale: .7, opacity: 0 }} animate={shown ? { scale: 1, opacity: 1 } : undefined} transition={pop}>
+    <m.span className={styles.marker} data-tone={tone} aria-hidden="true" initial={{ scale: .7, opacity: 0 }} animate={shown ? { scale: 1, opacity: 1 } : undefined} transition={pop}>
       {/* eslint-disable-next-line @next/next/no-img-element -- registry components stay framework agnostic */}
       {row.avatar ? <img src={row.avatar} alt="" width={28} height={28} decoding="async" /> : row.icon}
-    </motion.span>
-    {!last && <motion.span className={styles.segment} aria-hidden="true" initial={{ scaleY: 0 }} animate={shown ? { scaleY: 1 } : undefined} transition={draw} />}
-    <motion.div className={styles.content} initial={fresh ? (reduced ? { opacity: 0 } : { opacity: 0, y: -10, filter: `blur(${motionTokens.blur.soft}px)` }) : false} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+    </m.span>
+    {!last && <m.span className={styles.segment} aria-hidden="true" initial={{ scaleY: 0 }} animate={shown ? { scaleY: 1 } : undefined} transition={draw} />}
+    <m.div className={styles.content} initial={fresh ? (reduced ? { opacity: 0 } : { opacity: 0, y: -10, filter: `blur(${motionTokens.blur.soft}px)` }) : false} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
       transition={reduced ? { duration: motionTokens.duration.fast } : { y: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.standard, ease: enter, delay: .05 }, filter: { duration: motionTokens.duration.standard, ease: enter, delay: .05 } }}>
       <Trigger className={styles.trigger} {...(row.detail ? { type: "button" as const, "data-timeline-trigger": "", "aria-expanded": expanded, "aria-controls": expanded ? detailId : undefined, onClick: onToggle } : {})}>
         <span className={styles.text}>
@@ -171,18 +172,18 @@ function TimelineRow({ row, last, expanded, onToggle, timeLabel, timeFull }: { r
           {row.meta && <span className={styles.meta}>{row.meta}</span>}
         </span>
         <time className={styles.time} dateTime={new Date(row.time).toISOString()} title={timeFull}><RiseText text={timeLabel} reduced={reduced} /><span className={styles.srOnly}>{timeFull}</span></time>
-        {row.detail && <motion.span className={styles.chevron} aria-hidden="true" initial={false} animate={{ rotate: expanded ? 180 : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}><ChevronDown size={16} strokeWidth={1.75} /></motion.span>}
+        {row.detail && <m.span className={styles.chevron} aria-hidden="true" initial={false} animate={{ rotate: expanded ? 180 : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}><ChevronDown size={16} strokeWidth={1.75} /></m.span>}
       </Trigger>
       <AnimatePresence initial={false}>
-        {expanded && row.detail && <motion.div key="detail" id={detailId} className={styles.detail}
+        {expanded && row.detail && <m.div key="detail" id={detailId} className={styles.detail}
           initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0, transition: reduced ? { duration: 0 } : { ...motionTokens.spring.smooth, visualDuration: .28 } }}
           transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}>
-          <motion.div className={styles.detailInner} initial={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant, ease: standard } }} transition={reduced ? { duration: motionTokens.duration.fast } : { duration: motionTokens.duration.standard, ease: enter, delay: .06 }}>{row.detail}</motion.div>
-        </motion.div>}
+          <m.div className={styles.detailInner} initial={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant, ease: standard } }} transition={reduced ? { duration: motionTokens.duration.fast } : { duration: motionTokens.duration.standard, ease: enter, delay: .06 }}>{row.detail}</m.div>
+        </m.div>}
       </AnimatePresence>
-    </motion.div>
-  </motion.li>;
+    </m.div>
+  </m.li>;
 }
 
 export function Timeline({ events, now, label, timeZone = "UTC", locale = "en-US", maxHeight, scrollToNew = true, defaultExpanded = [], headingLevel = 3, i18n, className }: TimelineProps) {

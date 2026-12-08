@@ -2,7 +2,8 @@
 
 import { Children, Fragment, isValidElement, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
-import { AnimatePresence, animate, motion, motionValue, useReducedMotion, useTransform } from "motion/react";
+import { AnimatePresence, animate, motionValue, useReducedMotion, useTransform } from "motion/react";
+import * as m from "motion/react-m";
 import type { AnimationPlaybackControls, MotionValue, TargetAndTransition, Transition } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -344,9 +345,9 @@ function Pane({ config, size, fade, collapsed, free, anchor, minTotal, gaps, pan
   // The group is a size container: below the sum of the minimums, each floor becomes its share of the room between the dividers.
   const style = { flexGrow: grow, "--panel-min": `min(${min}px, (100cqw - ${gaps}px) * ${+(min / Math.max(1, minTotal)).toFixed(5)})`, "--panel-max": config.maxSize ? `${config.maxSize}px` : "none" } as unknown as CSSProperties;
   // The content stays anchored to the moving edge, so a closing pane slides away like a drawer instead of being crushed.
-  return <motion.div ref={paneRef} id={config.id} className={[styles.panel, config.className].filter(Boolean).join(" ")} style={style} data-collapsed={collapsed || undefined} data-free={free || undefined} data-anchor={anchor}>
-    <motion.div className={styles.content} style={{ opacity: fade }} inert={collapsed}>{config.children}</motion.div>
-  </motion.div>;
+  return <m.div ref={paneRef} id={config.id} className={[styles.panel, config.className].filter(Boolean).join(" ")} style={style} data-collapsed={collapsed || undefined} data-free={free || undefined} data-anchor={anchor}>
+    <m.div className={styles.content} style={{ opacity: fade }} inert={collapsed}>{config.children}</m.div>
+  </m.div>;
 }
 
 type HandleProps = {
@@ -366,9 +367,9 @@ function Handle({ before, after, share, available, limits, mode, active, reduced
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
     <span className={styles.grip} aria-hidden="true" />
     <AnimatePresence initial={false}>
-      {mode !== "open" && <motion.span key={mode} className={styles.restore} data-side={mode} aria-hidden="true" initial={reduced ? { opacity: 0 } : tabIn} animate={tabRest} exit={reduced ? { opacity: 0, transition: { duration: motionTokens.duration.instant } } : tabOut} transition={reduced ? { duration: motionTokens.duration.instant } : tabEnter}>
+      {mode !== "open" && <m.span key={mode} className={styles.restore} data-side={mode} aria-hidden="true" initial={reduced ? { opacity: 0 } : tabIn} animate={tabRest} exit={reduced ? { opacity: 0, transition: { duration: motionTokens.duration.instant } } : tabOut} transition={reduced ? { duration: motionTokens.duration.instant } : tabEnter}>
         {mode === "before" ? <ChevronRight size={14} strokeWidth={1.75} /> : <ChevronLeft size={14} strokeWidth={1.75} />}
-      </motion.span>}
+      </m.span>}
     </AnimatePresence>
   </div>;
 }

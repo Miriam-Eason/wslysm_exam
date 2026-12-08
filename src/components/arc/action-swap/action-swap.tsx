@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type RefObject } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionStyle, type TargetAndTransition, type Transition, type Variants } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion, useTransform, type MotionStyle, type TargetAndTransition, type Transition, type Variants } from "motion/react";
+import * as m from "motion/react-m";
 import { CircleAlert } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./action-swap.module.css";
@@ -114,13 +115,13 @@ function MorphText({ text, gap, reduced }: { text: string; gap: boolean; reduced
   const rowRef = useRef<HTMLSpanElement>(null);
   const layoutKey = `${gap ? 1 : 0}${text}`;
   const width = useMorphWidth(rowRef, layoutKey, reduced);
-  return <motion.span className={styles.morph} style={{ width }} aria-hidden="true">
+  return <m.span className={styles.morph} style={{ width }} aria-hidden="true">
     <span ref={rowRef} className={styles.glyphs} data-gap={gap || undefined}>
       <AnimatePresence mode="popLayout" initial={false}>
-        {glyphs.map(glyph => <motion.span key={glyph.id} className={styles.glyph} layout={reduced ? false : "position"} layoutDependency={layoutKey} initial={reduced ? fadeIn : glyphIn} animate={rest} exit={reduced ? fadeOut : glyphOut} transition={reduced ? instant : { ...tween, delay: glyph.lead + Math.min(glyph.order * motionTokens.stagger.char, .12), layout: morph }}>{glyph.char}</motion.span>)}
+        {glyphs.map(glyph => <m.span key={glyph.id} className={styles.glyph} layout={reduced ? false : "position"} layoutDependency={layoutKey} initial={reduced ? fadeIn : glyphIn} animate={rest} exit={reduced ? fadeOut : glyphOut} transition={reduced ? instant : { ...tween, delay: glyph.lead + Math.min(glyph.order * motionTokens.stagger.char, .12), layout: morph }}>{glyph.char}</m.span>)}
       </AnimatePresence>
     </span>
-  </motion.span>;
+  </m.span>;
 }
 
 /** A compact action that morphs through a small set of related states: idle, working, done, and back.
@@ -193,14 +194,14 @@ export function ActionSwap({ states, value, defaultValue, onValueChange, onActio
 
   // tabIndex is pinned so the server and a reduced-motion client (which drops whileTap, and with it Motion's implicit tabindex) render alike.
   return <>
-    <motion.button {...props} ref={buttonRef} type={props.type ?? "button"} tabIndex={props.tabIndex ?? 0} className={[styles.button, styles[size], styles[view.tone], className].filter(Boolean).join(" ")} style={{ ...style, "--fold": fold } as MotionStyle} disabled={inactive} aria-disabled={working || undefined} aria-busy={working || undefined} aria-label={view.label || activeState.label} data-phase={phase.kind} onClick={advance} custom={buttonRef} variants={pressVariants} whileTap={reduced || inactive || working ? undefined : "pressed"} transition={motionTokens.spring.snappy}>
-      <motion.span className={styles.icon} aria-hidden="true" initial={false} animate={{ width: view.icon ? ICON : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}>
+    <m.button {...props} ref={buttonRef} type={props.type ?? "button"} tabIndex={props.tabIndex ?? 0} className={[styles.button, styles[size], styles[view.tone], className].filter(Boolean).join(" ")} style={{ ...style, "--fold": fold } as MotionStyle} disabled={inactive} aria-disabled={working || undefined} aria-busy={working || undefined} aria-label={view.label || activeState.label} data-phase={phase.kind} onClick={advance} custom={buttonRef} variants={pressVariants} whileTap={reduced || inactive || working ? undefined : "pressed"} transition={motionTokens.spring.snappy}>
+      <m.span className={styles.icon} aria-hidden="true" initial={false} animate={{ width: view.icon ? ICON : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}>
         <AnimatePresence initial={false}>
-          {view.icon ? <motion.span key={view.key} className={styles.iconPhase} data-tone={view.tone} initial={reduced ? fadeIn : draw ? successIn : iconIn} animate={draw ? successRest : rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? instant : draw ? successEnter : iconEnter}>{view.icon}</motion.span> : null}
+          {view.icon ? <m.span key={view.key} className={styles.iconPhase} data-tone={view.tone} initial={reduced ? fadeIn : draw ? successIn : iconIn} animate={draw ? successRest : rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? instant : draw ? successEnter : iconEnter}>{view.icon}</m.span> : null}
         </AnimatePresence>
-      </motion.span>
+      </m.span>
       <MorphText text={view.label} gap={Boolean(view.icon) && view.label.length > 0} reduced={reduced} />
-    </motion.button>
+    </m.button>
     <span className={styles.srOnly} role="status" aria-live="polite">{spoken}</span>
   </>;
 }

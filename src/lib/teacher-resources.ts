@@ -148,7 +148,6 @@ const paperInclude = {
       department: { select: { name: true } },
     },
   },
-  questions: { select: { score: true } },
   _count: { select: { exams: true } },
 };
 
@@ -328,6 +327,31 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
   ]);
 
   const savedIdSet = new Set(savedRows.map((s) => s.paperId));
+  const allPaperIds = Array.from(
+    new Set([
+      ...ownRows.map((p) => p.id),
+      ...savedRows.map((s) => s.paper.id),
+      ...sharedRows.map((p) => p.id),
+    ]),
+  );
+  const paperStatsRows =
+    allPaperIds.length > 0
+      ? await prisma.paperQuestion.groupBy({
+          by: ["paperId"],
+          where: { paperId: { in: allPaperIds } },
+          _count: { _all: true },
+          _sum: { score: true },
+        })
+      : [];
+  const paperStatsMap = new Map(
+    paperStatsRows.map((row) => [
+      row.paperId,
+      {
+        questionCount: row._count._all,
+        totalScore: Math.round((row._sum.score ?? 0) * 100) / 100,
+      },
+    ]),
+  );
 
   const formatPaper = (
     p: (typeof ownRows)[number],
@@ -343,7 +367,9 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
     });
     const accessRole: Exclude<ResourceAccessRole, "NONE"> =
       rawRole === "NONE" ? "DEPARTMENT" : rawRole;
-    const totalScore = Math.round(p.questions.reduce((sum, q) => sum + q.score, 0) * 100) / 100;
+    const stats = paperStatsMap.get(p.id);
+    const questionCount = stats?.questionCount ?? 0;
+    const totalScore = stats?.totalScore ?? 0;
     const subjectName = p.subjectRef?.name ?? null;
 
     return {
@@ -371,7 +397,7 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
       departmentShareNames: p.departmentShares.map((d) => d.department.name),
       copiedFromId: p.copiedFromId,
       copiedFromTeacherName: p.copiedFromTeacherName,
-      questionCount: p.questions.length,
+      questionCount,
       totalScore,
       publishedCount: p._count.exams,
       createdAt: p.createdAt,

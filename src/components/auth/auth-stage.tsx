@@ -2,12 +2,14 @@
 
 import "@/components/arc/foundation.css";
 import type { PointerEvent, ReactNode } from "react";
-import { motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { m } from "@/components/motion";
+import { AppMotionProvider } from "@/components/motion/provider";
 import styles from "./auth-stage.module.css";
 
 const RING_RADII = [140, 220, 300, 380, 460] as const;
 
-export function AuthStage({
+function AuthStageInner({
   surface = "light",
   maxWidth = "sm",
   children,
@@ -45,7 +47,7 @@ export function AuthStage({
       onPointerLeave={handlePointerLeave}
     >
       <div className={styles.backdrop} aria-hidden="true">
-        <motion.svg
+        <m.svg
           className={styles.rings}
           style={reduced ? undefined : { x, y }}
           viewBox="0 0 960 960"
@@ -53,11 +55,29 @@ export function AuthStage({
           {RING_RADII.map((r) => (
             <circle key={r} cx={480} cy={480} r={r} />
           ))}
-        </motion.svg>
+        </m.svg>
       </div>
       <div className={styles.content} data-width={maxWidth}>
         {children}
       </div>
     </main>
+  );
+}
+
+export function AuthStage({
+  surface = "light",
+  maxWidth = "sm",
+  children,
+}: {
+  surface?: "light" | "dark";
+  maxWidth?: "sm" | "md";
+  children: ReactNode;
+}) {
+  return (
+    <AppMotionProvider>
+      <AuthStageInner surface={surface} maxWidth={maxWidth}>
+        {children}
+      </AuthStageInner>
+    </AppMotionProvider>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { animate, AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { animate, AnimatePresence, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import {
   forwardRef,
@@ -46,7 +47,7 @@ function AutoHeight({ children, reduceMotion }: { children: ReactNode; reduceMot
     observer.observe(inner);
     return () => observer.disconnect();
   }, []);
-  return <motion.div className={styles.autoHeight} initial={false} animate={{ height }} transition={reduceMotion ? { duration: 0 } : motionTokens.spring.smooth}><div ref={innerRef}>{children}</div></motion.div>;
+  return <m.div className={styles.autoHeight} initial={false} animate={{ height }} transition={reduceMotion ? { duration: 0 } : motionTokens.spring.smooth}><div ref={innerRef}>{children}</div></m.div>;
 }
 
 export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Combobox(
@@ -227,7 +228,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         />
         <AnimatePresence initial={false}>
           {selectedOption && !disabled && (
-            <motion.button
+            <m.button
               type="button"
               className={styles.clear}
               aria-label="Clear selection"
@@ -239,7 +240,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
               whileTap={{ scale: reduceMotion ? 1 : 0.96, transition: { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] } }}
             >
               <X size={16} strokeWidth={1.75} aria-hidden="true" />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
         <ChevronDown className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -247,7 +248,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
       {description && <span id={hintId} className={styles.hint}>{description}</span>}
       <AnimatePresence initial={false}>
         {open && (
-          <motion.div
+          <m.div
             className={styles.popover}
             initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1, transition: reduceMotion ? { duration: motionTokens.duration.instant } : { ...motionTokens.spring.snappy, opacity: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] } } }}
@@ -274,10 +275,10 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   <span>{option.label}</span>
                   {option.value === selectedValue && <Check className={styles.check} size={16} strokeWidth={1.75} aria-hidden="true" />}
                 </div>
-              )) : <motion.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</motion.div>}
+              )) : <m.div className={styles.empty} role="status" initial={reduceMotion ? false : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>{emptyMessage}</m.div>}
             </div>
             </AutoHeight>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

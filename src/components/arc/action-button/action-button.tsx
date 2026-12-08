@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ButtonHTMLAttributes, RefObject } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { TargetAndTransition, Variants } from "motion/react";
 import { ArrowRight } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -64,7 +65,7 @@ function useMorphWidth(content: RefObject<HTMLElement | null>, key: string, redu
 /** The success tick draws itself from its short stroke, the way a hand would write it. */
 function DrawnCheck({ reduced }: { reduced: boolean }) {
   return <svg className={styles.statusIcon} width={17} height={17} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-    <motion.path d="M4 12l5 5L20 6" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter], delay: .05 }, opacity: { duration: .05, delay: .05 } }} />
+    <m.path d="M4 12l5 5L20 6" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter], delay: .05 }, opacity: { duration: .05, delay: .05 } }} />
   </svg>;
 }
 
@@ -72,12 +73,12 @@ function DrawnCheck({ reduced }: { reduced: boolean }) {
 function SwapText({ text, reduced }: { text: string; reduced: boolean }) {
   const sizerRef = useRef<HTMLSpanElement>(null);
   const width = useMorphWidth(sizerRef, text, reduced);
-  return <motion.span className={styles.morph} style={{ width }} aria-hidden="true">
+  return <m.span className={styles.morph} style={{ width }} aria-hidden="true">
     <span ref={sizerRef} className={styles.sizer}>{text}</span>
     <AnimatePresence initial={false}>
-      <motion.span key={text} className={styles.label} initial={reduced ? false : { opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} exit={reduced ? { opacity: 0, transition: { duration: 0 } } : labelOut} transition={labelIn}>{text}</motion.span>
+      <m.span key={text} className={styles.label} initial={reduced ? false : { opacity: 0, y: 2 }} animate={{ opacity: 1, y: 0 }} exit={reduced ? { opacity: 0, transition: { duration: 0 } } : labelOut} transition={labelIn}>{text}</m.span>
     </AnimatePresence>
-  </motion.span>;
+  </m.span>;
 }
 
 export function ActionButton({ label, successLabel = "Saved", pendingLabel = "Saving", onAction, resetAfterMs = 2400, onActionError, className, disabled, ...props }: ActionButtonProps) {
@@ -107,14 +108,14 @@ export function ActionButton({ label, successLabel = "Saved", pendingLabel = "Sa
   const arrow = state === "idle";
 
   // Pending stays focusable (aria-disabled instead of disabled), so a keyboard user keeps focus through the whole save.
-  return <motion.button {...props} ref={buttonRef} tabIndex={props.tabIndex ?? 0} type={props.type ?? "button"} className={[styles.button, className].filter(Boolean).join(" ")} disabled={disabled} aria-disabled={pending ? true : props["aria-disabled"]} aria-busy={pending} data-state={state} onClick={run} custom={buttonRef} variants={pressVariants} whileTap={reduceMotion || disabled || pending ? undefined : "pressed"} transition={motionTokens.spring.snappy}>
+  return <m.button {...props} ref={buttonRef} tabIndex={props.tabIndex ?? 0} type={props.type ?? "button"} className={[styles.button, className].filter(Boolean).join(" ")} disabled={disabled} aria-disabled={pending ? true : props["aria-disabled"]} aria-busy={pending} data-state={state} onClick={run} custom={buttonRef} variants={pressVariants} whileTap={reduceMotion || disabled || pending ? undefined : "pressed"} transition={motionTokens.spring.snappy}>
     <span className={styles.content} aria-hidden="true">
       <SwapText text={text} reduced={reduceMotion} />
-      <span className={styles.iconSlot}><AnimatePresence initial={false}><motion.span key={state} className={styles.phase} initial={reduceMotion ? fadeIn : arrow ? arrowIn : iconIn} animate={iconRest} exit={reduceMotion ? fadeOut : arrow ? arrowOut : iconOut} transition={reduceMotion ? { duration: motionTokens.duration.instant } : iconEnter}>{pending ? <span className={styles.spinner} /> : state === "success" ? <DrawnCheck reduced={reduceMotion} /> : <ArrowRight className={styles.arrow} width={17} height={17} />}</motion.span></AnimatePresence></span>
+      <span className={styles.iconSlot}><AnimatePresence initial={false}><m.span key={state} className={styles.phase} initial={reduceMotion ? fadeIn : arrow ? arrowIn : iconIn} animate={iconRest} exit={reduceMotion ? fadeOut : arrow ? arrowOut : iconOut} transition={reduceMotion ? { duration: motionTokens.duration.instant } : iconEnter}>{pending ? <span className={styles.spinner} /> : state === "success" ? <DrawnCheck reduced={reduceMotion} /> : <ArrowRight className={styles.arrow} width={17} height={17} />}</m.span></AnimatePresence></span>
     </span>
     <span className={styles.visuallyHidden}>{label}</span>
     <span className={styles.visuallyHidden} role="status">{state === "pending" ? pendingLabel : state === "success" ? successLabel : ""}</span>
-  </motion.button>;
+  </m.button>;
 }
 
 export default ActionButton;

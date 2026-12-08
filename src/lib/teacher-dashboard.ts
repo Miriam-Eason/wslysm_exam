@@ -193,17 +193,22 @@ function roundDeltaPercent(current: number, previous: number): number | null {
 export async function getTeacherDashboard(
   teacherId: number,
   range: DashboardRangePreset = "7d",
+  options?: { departmentId?: number | null },
 ): Promise<TeacherDashboardData> {
   const now = new Date();
   const nowMs = now.getTime();
   const { rangeInfo, startAt, endAt, prevStartAt, prevEndAt, trendDates, trendStartAt } =
     resolveDashboardRange(range, now);
 
-  const teacher = await prisma.teacher.findUnique({
-    where: { id: teacherId },
-    select: { departmentId: true },
-  });
-  const deptId = teacher?.departmentId ?? null;
+  const deptId =
+    options?.departmentId !== undefined
+      ? options.departmentId
+      : (
+          await prisma.teacher.findUnique({
+            where: { id: teacherId },
+            select: { departmentId: true },
+          })
+        )?.departmentId ?? null;
 
   const [teachingClasses, exams, ownBanks, savedBankRows] = await Promise.all([
     prisma.class.findMany({
@@ -229,7 +234,6 @@ export async function getTeacherDashboard(
         createdAt: true,
         subjectRef: { select: { name: true, color: true } },
         classes: { select: { classId: true, class: { select: { name: true } } } },
-        examQuestions: { select: { score: true } },
       },
     }),
     prisma.questionBank.findMany({
@@ -266,15 +270,12 @@ export async function getTeacherDashboard(
   const allStudentIds = Array.from(allStudentSet);
   const teachingClassIdSet = new Set(teachingClasses.map((c) => c.id));
 
-  const examMaxScoreMap = new Map<number, number>();
   const classExamSets = new Map<number, Set<number>>();
   for (const cls of teachingClasses) {
     classExamSets.set(cls.id, new Set<number>());
   }
   const scopedExamIdSet = new Set<number>();
   for (const exam of exams) {
-    const maxScore = exam.examQuestions.reduce((sum, q) => sum + q.score, 0);
-    examMaxScoreMap.set(exam.id, maxScore);
     for (const ec of exam.classes) {
       if (teachingClassIdSet.has(ec.classId)) {
         scopedExamIdSet.add(exam.id);
@@ -307,21 +308,21 @@ export async function getTeacherDashboard(
     new Set(ongoingRaw.flatMap((e) => e.classes.map((c) => c.classId))),
   );
 
+  const extraOngoingClassIds = ongoingClassIds.filter((id) => !teachingClassIdSet.has(id));
   const windowStartAt = trendStartAt < startAt ? trendStartAt : startAt;
+  const overallStartAt = prevStartAt < windowStartAt ? prevStartAt : windowStartAt;
   const hasExamScope = allStudentIds.length > 0 && scopedExamIds.length > 0;
   const hasBankScope = allStudentIds.length > 0 && visibleBankIds.length > 0;
 
   const [
-    windowAttempts,
-    windowPracticeLogs,
-    prevAttempts,
-    prevPracticeLogs,
-    ongoingEnrollments,
+    allPeriodAttempts,
+    allPeriodPracticeLogs,
+    extraOngoingEnrollments,
     ongoingSubmittedAttempts,
   ] = await Promise.all([
     hasExamScope
       ? prisma.attempt.findMany({
-          where: buildAttemptWhere(scopedExamIds, allStudentIds, windowStartAt, endAt),
+          where: buildAttemptWhere(scopedExamIds, allStudentIds, overallStartAt, endAt),
           select: {
             examId: true,
             studentId: true,
@@ -338,7 +339,7 @@ export async function getTeacherDashboard(
           where: {
             bankId: { in: visibleBankIds },
             studentId: { in: allStudentIds },
-            createdAt: { gte: windowStartAt, lte: endAt },
+            createdAt: { gte: overallStartAt, lte: endAt },
           },
           select: {
             studentId: true,
@@ -347,34 +348,10 @@ export async function getTeacherDashboard(
           },
         })
       : Promise.resolve([]),
-    hasExamScope
-      ? prisma.attempt.findMany({
-          where: buildAttemptWhere(scopedExamIds, allStudentIds, prevStartAt, prevEndAt),
-          select: {
-            examId: true,
-            studentId: true,
-            status: true,
-            score: true,
-          },
-        })
-      : Promise.resolve([]),
-    hasBankScope
-      ? prisma.selfPracticeLog.findMany({
-          where: {
-            bankId: { in: visibleBankIds },
-            studentId: { in: allStudentIds },
-            createdAt: { gte: prevStartAt, lte: prevEndAt },
-          },
-          select: {
-            studentId: true,
-            isCorrect: true,
-          },
-        })
-      : Promise.resolve([]),
-    ongoingClassIds.length > 0
+    extraOngoingClassIds.length > 0
       ? prisma.enrollment.findMany({
           where: {
-            classId: { in: ongoingClassIds },
+            classId: { in: extraOngoingClassIds },
             student: { deletedAt: null },
           },
           select: { classId: true, studentId: true },
@@ -391,8 +368,34 @@ export async function getTeacherDashboard(
       : Promise.resolve([]),
   ]);
 
+  const submittedExamIdSet = new Set<number>();
+  for (const a of allPeriodAttempts) {
+    if (a.status === "SUBMITTED" && a.score !== null) {
+      submittedExamIdSet.add(a.examId);
+    }
+  }
+  for (const a of ongoingSubmittedAttempts) {
+    if (a.score !== null) {
+      submittedExamIdSet.add(a.examId);
+    }
+  }
+  const submittedExamIds = Array.from(submittedExamIdSet);
+  const examScoreRows =
+    submittedExamIds.length > 0
+      ? await prisma.examQuestion.groupBy({
+          by: ["examId"],
+          where: { examId: { in: submittedExamIds } },
+          _sum: { score: true },
+        })
+      : [];
+  const examMaxScoreMap = new Map<number, number>(
+    examScoreRows.map((row) => [row.examId, row._sum.score ?? 0]),
+  );
+
   const startMs = startAt.getTime();
   const endMs = endAt.getTime();
+  const prevStartMs = prevStartAt.getTime();
+  const prevEndMs = prevEndAt.getTime();
   const trendStartMs = trendStartAt.getTime();
 
   // 全局与各班聚合容器
@@ -402,6 +405,14 @@ export async function getTeacherDashboard(
   let globalExamPctCount = 0;
   let globalPracticeCount = 0;
   let globalPracticeCorrect = 0;
+
+  // 上一同等周期聚合（环比）
+  const prevActiveStudents = new Set<number>();
+  let prevAttemptCount = 0;
+  let prevExamPctSum = 0;
+  let prevExamPctCount = 0;
+  let prevPracticeCount = 0;
+  let prevPracticeCorrect = 0;
 
   type ClassAcc = {
     activeStudents: Set<number>;
@@ -429,11 +440,15 @@ export async function getTeacherDashboard(
     });
   }
 
-  for (const a of windowAttempts) {
-    const activityAt = a.submittedAt ?? a.lastSavedAt ?? a.startedAt;
+  for (const a of allPeriodAttempts) {
+    const activityAt =
+      a.status === "SUBMITTED"
+        ? (a.submittedAt ?? a.lastSavedAt ?? a.startedAt)
+        : (a.lastSavedAt ?? a.startedAt);
     const ms = activityAt.getTime();
     const inCurrent = ms >= startMs && ms <= endMs;
     const inTrend = ms >= trendStartMs && ms <= endMs;
+    const inPrev = ms >= prevStartMs && ms <= prevEndMs;
     const dayStr = inTrend ? toShanghaiDateStr(activityAt) : "";
     const maxScore = examMaxScoreMap.get(a.examId) ?? 0;
     const scorePct =
@@ -450,29 +465,41 @@ export async function getTeacherDashboard(
       }
     }
 
-    for (const cls of teachingClasses) {
-      const sSet = classStudentSets.get(cls.id);
-      const eSet = classExamSets.get(cls.id);
-      if (!sSet?.has(a.studentId) || !eSet?.has(a.examId)) continue;
-      const acc = classAccMap.get(cls.id)!;
-      if (inCurrent) {
-        acc.activeStudents.add(a.studentId);
-        acc.examAttemptCount += 1;
-        if (scorePct !== null) {
-          acc.examPctSum += scorePct;
-          acc.examPctCount += 1;
-        }
+    if (inPrev) {
+      prevActiveStudents.add(a.studentId);
+      prevAttemptCount += 1;
+      if (scorePct !== null) {
+        prevExamPctSum += scorePct;
+        prevExamPctCount += 1;
       }
-      if (inTrend) {
-        acc.dailyActive.get(dayStr)?.add(a.studentId);
+    }
+
+    if (inCurrent || inTrend) {
+      for (const cls of teachingClasses) {
+        const sSet = classStudentSets.get(cls.id);
+        const eSet = classExamSets.get(cls.id);
+        if (!sSet?.has(a.studentId) || !eSet?.has(a.examId)) continue;
+        const acc = classAccMap.get(cls.id)!;
+        if (inCurrent) {
+          acc.activeStudents.add(a.studentId);
+          acc.examAttemptCount += 1;
+          if (scorePct !== null) {
+            acc.examPctSum += scorePct;
+            acc.examPctCount += 1;
+          }
+        }
+        if (inTrend) {
+          acc.dailyActive.get(dayStr)?.add(a.studentId);
+        }
       }
     }
   }
 
-  for (const log of windowPracticeLogs) {
+  for (const log of allPeriodPracticeLogs) {
     const ms = log.createdAt.getTime();
     const inCurrent = ms >= startMs && ms <= endMs;
     const inTrend = ms >= trendStartMs && ms <= endMs;
+    const inPrev = ms >= prevStartMs && ms <= prevEndMs;
     const dayStr = inTrend ? toShanghaiDateStr(log.createdAt) : "";
 
     if (inCurrent) {
@@ -481,40 +508,27 @@ export async function getTeacherDashboard(
       if (log.isCorrect) globalPracticeCorrect += 1;
     }
 
-    for (const cls of teachingClasses) {
-      const sSet = classStudentSets.get(cls.id);
-      if (!sSet?.has(log.studentId)) continue;
-      const acc = classAccMap.get(cls.id)!;
-      if (inCurrent) {
-        acc.activeStudents.add(log.studentId);
-        acc.practiceCount += 1;
-        if (log.isCorrect) acc.practiceCorrect += 1;
-      }
-      if (inTrend) {
-        acc.dailyActive.get(dayStr)?.add(log.studentId);
+    if (inPrev) {
+      prevActiveStudents.add(log.studentId);
+      prevPracticeCount += 1;
+      if (log.isCorrect) prevPracticeCorrect += 1;
+    }
+
+    if (inCurrent || inTrend) {
+      for (const cls of teachingClasses) {
+        const sSet = classStudentSets.get(cls.id);
+        if (!sSet?.has(log.studentId)) continue;
+        const acc = classAccMap.get(cls.id)!;
+        if (inCurrent) {
+          acc.activeStudents.add(log.studentId);
+          acc.practiceCount += 1;
+          if (log.isCorrect) acc.practiceCorrect += 1;
+        }
+        if (inTrend) {
+          acc.dailyActive.get(dayStr)?.add(log.studentId);
+        }
       }
     }
-  }
-
-  // 上一同等周期聚合（环比）
-  const prevActiveStudents = new Set<number>();
-  let prevExamPctSum = 0;
-  let prevExamPctCount = 0;
-  let prevPracticeCorrect = 0;
-
-  for (const a of prevAttempts) {
-    prevActiveStudents.add(a.studentId);
-    if (a.status === "SUBMITTED") {
-      const maxScore = examMaxScoreMap.get(a.examId) ?? 0;
-      if (maxScore > 0 && a.score !== null) {
-        prevExamPctSum += (a.score / maxScore) * 100;
-        prevExamPctCount += 1;
-      }
-    }
-  }
-  for (const log of prevPracticeLogs) {
-    prevActiveStudents.add(log.studentId);
-    if (log.isCorrect) prevPracticeCorrect += 1;
   }
 
   const totalStudents = allStudentIds.length;
@@ -534,21 +548,27 @@ export async function getTeacherDashboard(
 
   const prevActiveRate =
     totalStudents > 0 ? Math.round((prevActiveStudents.size / totalStudents) * 1000) / 10 : 0;
-  const prevTotalActions = prevAttempts.length + prevPracticeLogs.length;
+  const prevTotalActions = prevAttemptCount + prevPracticeCount;
   const prevAvgExamScorePct =
     prevExamPctCount > 0 ? Math.round((prevExamPctSum / prevExamPctCount) * 10) / 10 : null;
   const prevPracticeAccuracyPct =
-    prevPracticeLogs.length > 0
-      ? Math.round((prevPracticeCorrect / prevPracticeLogs.length) * 1000) / 10
+    prevPracticeCount > 0
+      ? Math.round((prevPracticeCorrect / prevPracticeCount) * 1000) / 10
       : null;
   const prevOverallAccuracyPct = computeOverallAccuracy(
     prevAvgExamScorePct,
     prevPracticeAccuracyPct,
   );
 
-  // 进行中任务交卷进度聚合
+  // 进行中任务交卷进度聚合（授课班级直接复用 classStudentSets，避免重复查 Enrollment）
   const ongoingClassStudentMap = new Map<number, Set<number>>();
-  for (const row of ongoingEnrollments) {
+  for (const cid of ongoingClassIds) {
+    const existing = classStudentSets.get(cid);
+    if (existing) {
+      ongoingClassStudentMap.set(cid, existing);
+    }
+  }
+  for (const row of extraOngoingEnrollments) {
     let set = ongoingClassStudentMap.get(row.classId);
     if (!set) {
       set = new Set<number>();

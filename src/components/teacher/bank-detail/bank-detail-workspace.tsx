@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -27,7 +28,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
 import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
@@ -59,7 +61,13 @@ import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
 import { ChapterPanel } from "@/components/teacher/banks/chapter-panel";
-import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+const ResourceShareDialog = dynamic(
+  () =>
+    import("@/components/teacher/shared/resource-share-dialog").then(
+      (mod) => mod.ResourceShareDialog,
+    ),
+  { ssr: false },
+);
 import {
   buildCollaboratorAvatars,
   formatShareSummaryText,
@@ -75,7 +83,11 @@ import {
   type Diff,
   type QType,
 } from "@/lib/question";
-import { ImportQuestionsContent } from "./import-questions-content";
+const ImportQuestionsContent = dynamic(
+  () =>
+    import("./import-questions-content").then((mod) => mod.ImportQuestionsContent),
+  { ssr: false },
+);
 import { QuestionFormContent } from "./question-form-content";
 import type { BankDetailMeta, BankDetailQuestion, FacetBucket } from "./types";
 import styles from "./bank-detail-workspace.module.css";
@@ -158,6 +170,8 @@ export function BankDetailWorkspace({
   const [importBusy, setImportBusy] = useState(false);
   const [chapterOpen, setChapterOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const importMounted = useLazyMount(importOpen);
+  const shareDialogMounted = useLazyMount(shareOpen);
   const [batchMetaOpen, setBatchMetaOpen] = useState(false);
   const [batchMetaBusy, setBatchMetaBusy] = useState(false);
   const [batchUnitMode, setBatchUnitMode] = useState<"keep" | "set" | "clear">("keep");
@@ -530,7 +544,7 @@ export function BankDetailWorkspace({
               }}
             >
               {!filterType && (
-                <motion.span
+                <m.span
                   layoutId={`type-pill-${groupKey}`}
                   className={styles.facetActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -558,7 +572,7 @@ export function BankDetailWorkspace({
                   }}
                 >
                   {selected && (
-                    <motion.span
+                    <m.span
                       layoutId={`type-pill-${groupKey}`}
                       className={styles.facetActivePill}
                       transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -588,7 +602,7 @@ export function BankDetailWorkspace({
               }}
             >
               {!filterDifficulty && (
-                <motion.span
+                <m.span
                   layoutId={`diff-pill-${groupKey}`}
                   className={styles.facetActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -616,7 +630,7 @@ export function BankDetailWorkspace({
                   }}
                 >
                   {selected && (
-                    <motion.span
+                    <m.span
                       layoutId={`diff-pill-${groupKey}`}
                       className={styles.facetActivePill}
                       transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -649,7 +663,7 @@ export function BankDetailWorkspace({
               }}
             >
               {!filterUnit && (
-                <motion.span
+                <m.span
                   layoutId={`unit-pill-${groupKey}`}
                   className={styles.facetActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -676,7 +690,7 @@ export function BankDetailWorkspace({
                   }}
                 >
                   {selected && (
-                    <motion.span
+                    <m.span
                       layoutId={`unit-pill-${groupKey}`}
                       className={styles.facetActivePill}
                       transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -842,7 +856,7 @@ export function BankDetailWorkspace({
 
                       <AnimatePresence initial={false}>
                         {isExpanded && (
-                          <motion.div
+                          <m.div
                             key="details"
                             className={styles.qExpandClip}
                             initial={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
@@ -919,7 +933,7 @@ export function BankDetailWorkspace({
                                 <p className={styles.qAnalysis}>解析：{q.analysis}</p>
                               )}
                             </div>
-                          </motion.div>
+                          </m.div>
                         )}
                       </AnimatePresence>
                     </div>
@@ -1089,7 +1103,7 @@ export function BankDetailWorkspace({
     />
   );
 
-  const importBody = (
+  const importBody = importMounted ? (
     <ImportQuestionsContent
       bankId={bank.id}
       onBusyChange={setImportBusy}
@@ -1104,7 +1118,7 @@ export function BankDetailWorkspace({
         router.refresh();
       }}
     />
-  );
+  ) : null;
 
   const batchMetaBody = (
     <form onSubmit={submitBatchMeta} className={styles.batchForm}>
@@ -1577,7 +1591,7 @@ export function BankDetailWorkspace({
       {/* 底部批量操作条 */}
       <AnimatePresence>
         {hasBatchBar && (
-          <motion.div
+          <m.div
             key="batch-action-bar"
             className={styles.batchBar}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 16 }}
@@ -1638,14 +1652,14 @@ export function BankDetailWorkspace({
             >
               取消
             </Button>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       {/* 移动端中上部搜索浮层 */}
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-question-search"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -1708,7 +1722,7 @@ export function BankDetailWorkspace({
                 </Button>
               </div>
             </form>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -1722,7 +1736,7 @@ export function BankDetailWorkspace({
         >
           <AnimatePresence>
             {showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-              <motion.button
+              <m.button
                 key="back-to-top"
                 type="button"
                 className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1746,13 +1760,13 @@ export function BankDetailWorkspace({
                 transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
               >
                 <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
 
           <AnimatePresence mode="popLayout" initial={false}>
             {railCollapsed && !mobileNavOpen ? (
-              <motion.button
+              <m.button
                 key="rail-collapsed"
                 type="button"
                 className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1776,9 +1790,9 @@ export function BankDetailWorkspace({
               >
                 <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
                 {hasActiveFilters && <span className={styles.collapsedDot} aria-hidden="true" />}
-              </motion.button>
+              </m.button>
             ) : (
-              <motion.div
+              <m.div
                 key="rail-expanded"
                 className={styles.floatingRailLayer}
                 initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1808,7 +1822,7 @@ export function BankDetailWorkspace({
                   className={styles.mobileFloatingTray}
                   items={mobileRailItems}
                 />
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </div>
@@ -2057,20 +2071,22 @@ export function BankDetailWorkspace({
       )}
 
       {/* 共享设置弹窗 */}
-      <ResourceShareDialog
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-        resourceKind="bank"
-        resourceId={bank.id}
-        resourceName={bank.name}
-        onChanged={({ left }) => {
-          if (left) {
-            router.push(teacherRoutes.banks());
-          } else {
-            router.refresh();
-          }
-        }}
-      />
+      {shareDialogMounted && (
+        <ResourceShareDialog
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          resourceKind="bank"
+          resourceId={bank.id}
+          resourceName={bank.name}
+          onChanged={({ left }) => {
+            if (left) {
+              router.push(teacherRoutes.banks());
+            } else {
+              router.refresh();
+            }
+          }}
+        />
+      )}
 
       {/* 单题删除确认 Dialog（内置 Arc ConfirmMorph） */}
       <Dialog

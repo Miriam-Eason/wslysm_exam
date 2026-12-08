@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -18,12 +19,11 @@ import {
 } from "lucide-react";
 import {
   AnimatePresence,
-  Reorder,
-  motion,
   useDragControls,
   useMotionValue,
   useReducedMotion,
 } from "motion/react";
+import { m, Reorder, useLazyMount } from "@/components/motion";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
 import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { Badge } from "@/components/arc/badge/badge";
@@ -45,7 +45,13 @@ import { Textarea } from "@/components/arc/textarea/textarea";
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
-import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+const ResourceShareDialog = dynamic(
+  () =>
+    import("@/components/teacher/shared/resource-share-dialog").then(
+      (mod) => mod.ResourceShareDialog,
+    ),
+  { ssr: false },
+);
 import {
   buildCollaboratorAvatars,
   formatShareSummaryText,
@@ -225,6 +231,7 @@ export function PaperDetailWorkspace({
   const [appendOpen, setAppendOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const shareDialogMounted = useLazyMount(shareOpen);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -1004,7 +1011,7 @@ export function PaperDetailWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1028,13 +1035,13 @@ export function PaperDetailWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1057,9 +1064,9 @@ export function PaperDetailWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1089,7 +1096,7 @@ export function PaperDetailWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -1145,20 +1152,22 @@ export function PaperDetailWorkspace({
         </BottomSheet>
       )}
       {/* 共享设置弹窗 */}
-      <ResourceShareDialog
-        open={shareOpen}
-        onOpenChange={setShareOpen}
-        resourceKind="paper"
-        resourceId={initialPaper.id}
-        resourceName={name || initialPaper.name}
-        onChanged={({ left }) => {
-          if (left) {
-            router.push(teacherRoutes.papers());
-          } else {
-            router.refresh();
-          }
-        }}
-      />
+      {shareDialogMounted && (
+        <ResourceShareDialog
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          resourceKind="paper"
+          resourceId={initialPaper.id}
+          resourceName={name || initialPaper.name}
+          onChanged={({ left }) => {
+            if (left) {
+              router.push(teacherRoutes.papers());
+            } else {
+              router.refresh();
+            }
+          }}
+        />
+      )}
     </TeacherShell>
   );
 }

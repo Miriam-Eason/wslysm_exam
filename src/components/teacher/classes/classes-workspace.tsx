@@ -13,7 +13,8 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { ActionButton } from "@/components/arc/action-button/action-button";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
@@ -378,7 +379,7 @@ export function ClassesWorkspace({
     <div className={styles.mainStack}>
       <AnimatePresence initial={false}>
         {pendingJoinClass && (
-          <motion.div
+          <m.div
             key={`join-${pendingJoinClass.id}`}
             className={styles.joinBar}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
@@ -426,7 +427,7 @@ export function ClassesWorkspace({
                 }
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -585,7 +586,7 @@ export function ClassesWorkspace({
 
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-class-search-overlay"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -630,7 +631,7 @@ export function ClassesWorkspace({
                 }}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -642,7 +643,7 @@ export function ClassesWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -666,13 +667,13 @@ export function ClassesWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -695,9 +696,9 @@ export function ClassesWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -727,7 +728,7 @@ export function ClassesWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

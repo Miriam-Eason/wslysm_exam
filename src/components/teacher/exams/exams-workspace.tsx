@@ -19,7 +19,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
@@ -537,7 +538,7 @@ export function ExamsWorkspace({
                 }}
               >
                 {classFilter === "all" && (
-                  <motion.span
+                  <m.span
                     layoutId="exam-class-pill"
                     className={styles.facetActivePill}
                     transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -567,7 +568,7 @@ export function ExamsWorkspace({
                     }}
                   >
                     {active && (
-                      <motion.span
+                      <m.span
                         layoutId="exam-class-pill"
                         className={styles.facetActivePill}
                         transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -599,7 +600,7 @@ export function ExamsWorkspace({
                 }}
               >
                 {subjectFilter === "all" && (
-                  <motion.span
+                  <m.span
                     layoutId="exam-subject-pill"
                     className={styles.facetActivePill}
                     transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -629,7 +630,7 @@ export function ExamsWorkspace({
                     }}
                   >
                     {active && (
-                      <motion.span
+                      <m.span
                         layoutId="exam-subject-pill"
                         className={styles.facetActivePill}
                         transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -660,7 +661,7 @@ export function ExamsWorkspace({
                 }}
               >
                 {subjectFilter === "none" && (
-                  <motion.span
+                  <m.span
                     layoutId="exam-subject-pill"
                     className={styles.facetActivePill}
                     transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -1090,7 +1091,7 @@ export function ExamsWorkspace({
 
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-exam-search-overlay"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -1135,7 +1136,7 @@ export function ExamsWorkspace({
                 }}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -1147,7 +1148,7 @@ export function ExamsWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1171,13 +1172,13 @@ export function ExamsWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1201,9 +1202,9 @@ export function ExamsWorkspace({
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
               {hasFacetIndicator && <span className={styles.collapsedDot} aria-hidden="true" />}
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1233,7 +1234,7 @@ export function ExamsWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

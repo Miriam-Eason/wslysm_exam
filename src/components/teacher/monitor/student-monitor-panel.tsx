@@ -10,7 +10,8 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
@@ -299,7 +300,7 @@ function StudentPanelBody({
   return (
     <AnimatePresence mode="wait" initial={false}>
       {attemptTarget ? (
-        <motion.div
+        <m.div
           key={`attempt-${attemptTarget.attemptId}`}
           className={styles.panelWrap}
           initial={reduced ? { opacity: 0 } : { opacity: 0, x: 12 }}
@@ -467,9 +468,9 @@ function StudentPanelBody({
               )}
             </>
           )}
-        </motion.div>
+        </m.div>
       ) : (
-        <motion.div
+        <m.div
           key="timeline-view"
           className={styles.panelWrap}
           initial={reduced ? { opacity: 0 } : { opacity: 0, x: -12 }}
@@ -603,7 +604,7 @@ function StudentPanelBody({
               )}
             </>
           )}
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

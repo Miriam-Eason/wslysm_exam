@@ -16,7 +16,8 @@ import {
   LayoutDashboard,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Dialog, DialogContent } from "@/components/arc/dialog/dialog";
@@ -251,7 +252,7 @@ export function TeacherShell({
         {/* 移动端左下角悬浮返回上一级按钮（仅在子层级视图展示） */}
         <AnimatePresence>
           {(mobileBackHref || onMobileBack) && !mobileNavOpen && (
-            <motion.button
+            <m.button
               key="mobile-back-fab"
               type="button"
               className={styles.mobileBackFab}
@@ -283,14 +284,14 @@ export function TeacherShell({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowLeft size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         {/* 移动端屏幕中央 6 个独立悬浮功能按钮 */}
         <AnimatePresence>
           {mobileNavOpen && (
-            <motion.div
+            <m.div
               key="mobile-center-nav"
               className={styles.mobileNavBackdrop}
               role="dialog"
@@ -318,7 +319,7 @@ export function TeacherShell({
                   const Icon = item.icon;
                   const isActive = item.id === activeNav;
                   return (
-                    <motion.div
+                    <m.div
                       key={item.id}
                       initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.9, y: 10 }}
                       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -354,11 +355,11 @@ export function TeacherShell({
                         <Icon size={16} strokeWidth={1.75} aria-hidden={true} />
                         <span>{item.label}</span>
                       </Link>
-                    </motion.div>
+                    </m.div>
                   );
                 })}
               </nav>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
 

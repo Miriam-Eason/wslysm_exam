@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, type Variants } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion, type Variants } from "motion/react";
+import * as m from "motion/react-m";
 import { motionTokens } from "../lib/motion-tokens";
 import { AnimatedCounter } from "../animated-counter/animated-counter";
 import styles from "./metric-card.module.css";
@@ -34,16 +35,16 @@ function Swap({ text, morph = false, block = false }: { text: string; morph?: bo
     observer.observe(node);
     return () => observer.disconnect();
   }, [morph, reduceMotion, width]);
-  return <motion.span className={block ? styles.swapBlock : styles.swap} style={morph ? { width } : undefined}>
+  return <m.span className={block ? styles.swapBlock : styles.swap} style={morph ? { width } : undefined}>
     {morph && <span ref={sizer} className={styles.sizer} aria-hidden="true">{text}</span>}
-    <AnimatePresence mode="popLayout" initial={false} custom={shown.direction}><motion.span key={text} className={styles.text} custom={shown.direction} variants={reduceMotion ? fade : rise} initial="hidden" animate="shown" exit="gone">{text}</motion.span></AnimatePresence>
-  </motion.span>;
+    <AnimatePresence mode="popLayout" initial={false} custom={shown.direction}><m.span key={text} className={styles.text} custom={shown.direction} variants={reduceMotion ? fade : rise} initial="hidden" animate="shown" exit="gone">{text}</m.span></AnimatePresence>
+  </m.span>;
 }
 
 export function MetricCard({ label, value, suffix, context, change }: MetricCardProps) {
   const reduceMotion = !!useReducedMotion();
   return <article className={styles.card}>
-    <div className={styles.top}><span><Swap text={label} block /></span><AnimatePresence initial={false}>{change && <motion.small key="change" data-trend={/^[+]/.test(change) ? "up" : /^[-−]/.test(change) ? "down" : undefined} initial={{ opacity: 0, scale: reduceMotion ? 1 : .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduceMotion ? 1 : .96, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } }} transition={reduceMotion ? { duration: 0 } : motionTokens.spring.snappy}><Swap text={change} morph /></motion.small>}</AnimatePresence></div>
+    <div className={styles.top}><span><Swap text={label} block /></span><AnimatePresence initial={false}>{change && <m.small key="change" data-trend={/^[+]/.test(change) ? "up" : /^[-−]/.test(change) ? "down" : undefined} initial={{ opacity: 0, scale: reduceMotion ? 1 : .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduceMotion ? 1 : .96, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } }} transition={reduceMotion ? { duration: 0 } : motionTokens.spring.snappy}><Swap text={change} morph /></m.small>}</AnimatePresence></div>
     <AnimatedCounter value={value} suffix={suffix} animateOnView />
     <p><Swap text={context} block /></p>
   </article>;

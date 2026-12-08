@@ -1,6 +1,7 @@
 "use client";
 
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionValue, type Variants } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion, useTransform, type MotionValue, type Variants } from "motion/react";
+import * as m from "motion/react-m";
 import { Minus, Plus } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref } from "react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -99,7 +100,7 @@ function Glyph({ position, digit }: { position: MotionValue<number>; digit: numb
   const opacity = useTransform(position, current => Math.max(0, 1 - Math.abs(offset(current)) ** 1.5 * 1.1));
   const visibility = useTransform(position, current => Math.abs(offset(current)) >= 1 ? "hidden" : "visible");
   const filter = useTransform(position, current => { const distance = Math.abs(offset(current)); return distance < .02 || distance >= 1 ? "none" : `blur(${(distance * blur.soft * .75).toFixed(2)}px)`; });
-  return <motion.span className={styles.glyph} style={{ y, opacity, filter, visibility }}>{digit}</motion.span>;
+  return <m.span className={styles.glyph} style={{ y, opacity, filter, visibility }}>{digit}</m.span>;
 }
 
 /** An odometer wheel. It turns the way the whole number moved, wraps 9 → 0, and retargets mid spin when steps arrive quickly. */
@@ -124,15 +125,15 @@ function Wheel({ digit, direction, instant }: { digit: number; direction: number
 function Digits({ value, format, direction, instant }: { value: number; format: Intl.NumberFormat; direction: number; instant: boolean }) {
   const reduced = useReducedMotion();
   const variants = instant ? cut : reduced ? still : slot;
-  return <AnimatePresence initial={false} custom={direction}>{partsOf(value, format).map(part => <motion.span key={part.key} className={"digit" in part ? styles.column : styles.symbol} custom={direction} variants={variants} initial="enter" animate="center" exit="exit">
+  return <AnimatePresence initial={false} custom={direction}>{partsOf(value, format).map(part => <m.span key={part.key} className={"digit" in part ? styles.column : styles.symbol} custom={direction} variants={variants} initial="enter" animate="center" exit="exit">
     {"digit" in part ? <Wheel digit={part.digit} direction={direction} instant={instant} /> : part.text}
-  </motion.span>)}</AnimatePresence>;
+  </m.span>)}</AnimatePresence>;
 }
 
 /** Prefix and suffix characters are keyed by position, so "seat" → "seats" only opens the new "s" and the rest holds still. */
 function AffixText({ text, direction, className }: { text: string; direction: number; className?: string }) {
   const reduced = useReducedMotion();
-  return <span className={className}><AnimatePresence initial={false} custom={direction}>{[...text].map((char, index) => <motion.span key={`${index}:${char}`} className={styles.char} custom={direction} variants={reduced ? still : slot} initial="enter" animate="center" exit="exit">{char}</motion.span>)}</AnimatePresence></span>;
+  return <span className={className}><AnimatePresence initial={false} custom={direction}>{[...text].map((char, index) => <m.span key={`${index}:${char}`} className={styles.char} custom={direction} variants={reduced ? still : slot} initial="enter" animate="center" exit="exit">{char}</m.span>)}</AnimatePresence></span>;
 }
 
 const numberIn = (word?: string) => { const digits = word?.replace(/[^\d.-]/g, ""); return digits && /\d/.test(digits) && Number.isFinite(Number(digits)) ? Number(digits) : null; };
@@ -164,10 +165,10 @@ function WordSlot({ word, direction }: { word: string; direction: number }) {
     observer.observe(node);
     return () => observer.disconnect();
   }, [reduced, width]);
-  return <motion.span className={styles.wordSlot} style={{ width }}>
+  return <m.span className={styles.wordSlot} style={{ width }}>
     <span ref={sizerRef} className={styles.wordSizer}>{word}</span>
-    <AnimatePresence initial={false} mode="popLayout" custom={direction}><motion.span key={word} className={styles.word} custom={direction} variants={reduced ? wordFade : wordRise} initial="enter" animate="center" exit="exit">{word}</motion.span></AnimatePresence>
-  </motion.span>;
+    <AnimatePresence initial={false} mode="popLayout" custom={direction}><m.span key={word} className={styles.word} custom={direction} variants={reduced ? wordFade : wordRise} initial="enter" animate="center" exit="exit">{word}</m.span></AnimatePresence>
+  </m.span>;
 }
 
 /** Changed words rise in and unblur while unchanged words hold still. Assistive tech reads the plain copy. */
@@ -197,21 +198,21 @@ function MessageRow({ id, text, className }: { id?: string; text: string; classN
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
-  return <motion.span className={styles.messageSlot} initial={{ height: 0, opacity: 0 }} animate={{ height, opacity: 1 }} exit={{ height: 0, opacity: 0, transition: reduced ? { duration: 0 } : { height: spring.smooth, opacity: { duration: duration.instant } } }} transition={reduced ? { duration: 0 } : { height: spring.smooth, opacity: { duration: duration.fast } }}>
-    <motion.span ref={copyRef} id={id} className={className} initial={reduced ? false : { y: "0.35em", filter: `blur(${blur.soft}px)` }} animate={{ y: 0, filter: "blur(0px)" }} transition={{ duration: reduced ? 0 : duration.standard, ease: enterEase }}><MotionText text={text} /></motion.span>
-  </motion.span>;
+  return <m.span className={styles.messageSlot} initial={{ height: 0, opacity: 0 }} animate={{ height, opacity: 1 }} exit={{ height: 0, opacity: 0, transition: reduced ? { duration: 0 } : { height: spring.smooth, opacity: { duration: duration.instant } } }} transition={reduced ? { duration: 0 } : { height: spring.smooth, opacity: { duration: duration.fast } }}>
+    <m.span ref={copyRef} id={id} className={className} initial={reduced ? false : { y: "0.35em", filter: `blur(${blur.soft}px)` }} animate={{ y: 0, filter: "blur(0px)" }} transition={{ duration: reduced ? 0 : duration.standard, ease: enterEase }}><MotionText text={text} /></m.span>
+  </m.span>;
 }
 
 /** The limit note rises in from the side it guards (up for a maximum, down for a minimum) and fades out in place. */
 function LimitNote({ id, edge, text }: { id: string; edge: 1 | -1 | 0; text: string }) {
   const reduced = useReducedMotion();
-  return <AnimatePresence initial={false}>{edge !== 0 && <motion.span key="limit" id={id} className={styles.limit}
+  return <AnimatePresence initial={false}>{edge !== 0 && <m.span key="limit" id={id} className={styles.limit}
     initial={reduced ? { opacity: 0 } : { opacity: 0, y: `${edge * .45}em`, filter: `blur(${blur.subtle}px)` }}
     animate={{ opacity: 1, y: 0, filter: "blur(0px)", transitionEnd: { filter: "none" } }}
     exit={{ opacity: 0, transition: { duration: reduced ? duration.instant : duration.standard, ease: exitEase } }}
     transition={reduced ? { duration: duration.instant } : { y: spring.snappy, opacity: { duration: duration.fast }, filter: { duration: duration.fast } }}>
     {text}
-  </motion.span>}</AnimatePresence>;
+  </m.span>}</AnimatePresence>;
 }
 
 /** Pointer presses hold to repeat; keyboard and assistive clicks (detail 0) take one step. */
@@ -457,7 +458,7 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
     <div ref={controlRef} className={styles.control} data-scrubbing={scrubbing || undefined} data-disabled={disabled || undefined} data-warn={outside ? (outside > 0 ? "max" : "min") : undefined}>
       <StepButton {...stepper(-1)} iconRef={minusIcon} onPress={() => startHold(-1, step, "button")} onRelease={stopHold} onActivate={() => { commitDraft(); nudge(-1, 1, "button"); }} />
       <div className={styles.valueWrap} onMouseDown={event => { if (event.target !== inputRef.current) event.preventDefault(); }} onClick={event => { if (!disabled && event.target !== inputRef.current) { inputRef.current?.focus(); inputRef.current?.select(); } }}>
-        <motion.span ref={groupRef} className={styles.value} style={{ x, y: bumpY }}>
+        <m.span ref={groupRef} className={styles.value} style={{ x, y: bumpY }}>
           <AffixText text={affixText(prefix, shown)} direction={direction} className={styles.affix} />
           <span className={styles.number}>
             <span className={styles.display} data-hidden={editing || undefined} aria-hidden="true"><Digits value={shown} format={format} direction={direction} instant={editing} /></span>
@@ -468,7 +469,7 @@ export function NumberField({ label, value, defaultValue = 0, onValueChange, min
               onChange={event => onChange(event.currentTarget.value)} onKeyDown={onKeyDown} onKeyUp={event => { if (/^(Arrow(Up|Down)|Page(Up|Down))$/.test(event.key)) stopHold(); }} onBlur={() => { stopHold(); commitDraft(); }} />
           </span>
           <AffixText text={affixText(suffix, shown)} direction={direction} className={styles.affix} />
-        </motion.span>
+        </m.span>
       </div>
       <StepButton {...stepper(1)} iconRef={plusIcon} onPress={() => startHold(1, step, "button")} onRelease={stopHold} onActivate={() => { commitDraft(); nudge(1, 1, "button"); }} />
     </div>

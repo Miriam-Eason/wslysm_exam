@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { TargetAndTransition, Transition, Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./expanding-button-group.module.css";
@@ -79,7 +80,7 @@ const instant: Transition = { duration: motionTokens.duration.instant };
 /** The confirmation tick draws itself from its short stroke. */
 function DrawnCheck({ reduced }: { reduced: boolean }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-    <motion.path d="M4 12.5l5 5L20 6.5" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: enter, delay: motionTokens.stagger.word }, opacity: { duration: motionTokens.duration.instant, delay: motionTokens.stagger.word } }} />
+    <m.path d="M4 12.5l5 5L20 6.5" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: enter, delay: motionTokens.stagger.word }, opacity: { duration: motionTokens.duration.instant, delay: motionTokens.stagger.word } }} />
   </svg>;
 }
 
@@ -97,7 +98,7 @@ interface ItemProps {
 }
 
 function Item({ item, size, expanded, done, busy, tabStop, reduced, onPointerDown, onClick, onFocus }: ItemProps) {
-  const m = metrics[size];
+  const sizeMetrics = metrics[size];
   const labelRef = useRef<HTMLSpanElement>(null);
   const doneRef = useRef<HTMLSpanElement>(null);
   const [text, setText] = useState(0);
@@ -120,7 +121,7 @@ function Item({ item, size, expanded, done, busy, tabStop, reduced, onPointerDow
 
   const showDone = done && !!item.doneLabel;
   const measured = text > 0;
-  const target = expanded && measured ? m.start + m.icon + m.gap + text + m.end : m.height;
+  const target = expanded && measured ? sizeMetrics.start + sizeMetrics.icon + sizeMetrics.gap + text + sizeMetrics.end : sizeMetrics.height;
   const width = useMotionValue<number>(target);
   const settled = useRef(false);
 
@@ -136,7 +137,7 @@ function Item({ item, size, expanded, done, busy, tabStop, reduced, onPointerDow
   }, [target, measured, reduced, width]);
 
   const word = showDone ? item.doneLabel! : item.label;
-  return <motion.button
+  return <m.button
     type="button"
     className={styles.item}
     style={{ width }}
@@ -156,19 +157,19 @@ function Item({ item, size, expanded, done, busy, tabStop, reduced, onPointerDow
   >
     <span className={styles.icon} aria-hidden="true">
       <AnimatePresence initial={false}>
-        <motion.span key={showDone ? "done" : "icon"} className={styles.glyph} initial={reduced ? fadeIn : iconIn} animate={rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? instant : iconEnter}>
+        <m.span key={showDone ? "done" : "icon"} className={styles.glyph} initial={reduced ? fadeIn : iconIn} animate={rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? instant : iconEnter}>
           {showDone ? <DrawnCheck reduced={reduced} /> : item.icon}
-        </motion.span>
+        </m.span>
       </AnimatePresence>
     </span>
-    <motion.span className={styles.label} aria-hidden="true" variants={reduced ? reducedLabelVariants : labelVariants} initial={false} animate={expanded ? "shown" : "hidden"}>
+    <m.span className={styles.label} aria-hidden="true" variants={reduced ? reducedLabelVariants : labelVariants} initial={false} animate={expanded ? "shown" : "hidden"}>
       <AnimatePresence initial={false}>
-        <motion.span key={word} className={styles.word} initial={reduced ? fadeIn : textIn} animate={rest} exit={reduced ? fadeOut : textOut} transition={reduced ? instant : textEnter}>{word}</motion.span>
+        <m.span key={word} className={styles.word} initial={reduced ? fadeIn : textIn} animate={rest} exit={reduced ? fadeOut : textOut} transition={reduced ? instant : textEnter}>{word}</m.span>
       </AnimatePresence>
       <span ref={labelRef} className={styles.sizer}>{item.label}</span>
       {item.doneLabel ? <span ref={doneRef} className={styles.sizer}>{item.doneLabel}</span> : null}
-    </motion.span>
-  </motion.button>;
+    </m.span>
+  </m.button>;
 }
 
 /**
@@ -332,8 +333,8 @@ export function ExpandingButtonGroup({ items, label, size = "md", defaultExpande
     list[target]!.focus();
   };
 
-  const m = metrics[size];
-  const vars = { "--ebg-h": `${m.height}px`, "--ebg-icon": `${m.icon}px`, "--ebg-start": `${m.start}px`, "--ebg-gap": `${m.gap}px`, "--ebg-end": `${m.end}px`, ...style } as CSSProperties;
+  const sizeMetrics = metrics[size];
+  const vars = { "--ebg-h": `${sizeMetrics.height}px`, "--ebg-icon": `${sizeMetrics.icon}px`, "--ebg-start": `${sizeMetrics.start}px`, "--ebg-gap": `${sizeMetrics.gap}px`, "--ebg-end": `${sizeMetrics.end}px`, ...style } as CSSProperties;
 
   return <div
     ref={root}

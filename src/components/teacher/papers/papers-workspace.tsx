@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +22,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
 import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
@@ -49,7 +51,13 @@ import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { Tooltip } from "@/components/arc/tooltip/tooltip";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
-import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+const ResourceShareDialog = dynamic(
+  () =>
+    import("@/components/teacher/shared/resource-share-dialog").then(
+      (mod) => mod.ResourceShareDialog,
+    ),
+  { ssr: false },
+);
 import {
   buildCollaboratorAvatars,
   formatShareSummaryText,
@@ -96,6 +104,7 @@ export function PapersWorkspace({
   const [railActivityTick, setRailActivityTick] = useState(0);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [shareTarget, setShareTarget] = useState<PaperSummary | null>(null);
+  const shareDialogMounted = useLazyMount(shareTarget !== null);
   const [deleteTarget, setDeleteTarget] = useState<PaperSummary | null>(null);
 
   const desktopSearchRef = useRef<HTMLInputElement>(null);
@@ -447,7 +456,7 @@ export function PapersWorkspace({
               }}
             >
               {subjectFilter === "all" && (
-                <motion.span
+                <m.span
                   layoutId={`paper-subject-pill-${groupKey}`}
                   className={styles.subjectActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -475,7 +484,7 @@ export function PapersWorkspace({
                   }}
                 >
                   {selected && (
-                    <motion.span
+                    <m.span
                       layoutId={`paper-subject-pill-${groupKey}`}
                       className={styles.subjectActivePill}
                       transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -506,7 +515,7 @@ export function PapersWorkspace({
               }}
             >
               {subjectFilter === "none" && (
-                <motion.span
+                <m.span
                   layoutId={`paper-subject-pill-${groupKey}`}
                   className={styles.subjectActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -1029,7 +1038,7 @@ export function PapersWorkspace({
       {/* 移动端中上部 ExpandingSearch 覆盖条 */}
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-paper-search-overlay"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -1074,7 +1083,7 @@ export function PapersWorkspace({
                 }}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -1087,7 +1096,7 @@ export function PapersWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1111,13 +1120,13 @@ export function PapersWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1141,9 +1150,9 @@ export function PapersWorkspace({
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
               {hasFacetIndicator && <span className={styles.collapsedDot} aria-hidden="true" />}
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1173,7 +1182,7 @@ export function PapersWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -1208,16 +1217,18 @@ export function PapersWorkspace({
       </BottomSheet>
 
       {/* 共享设置弹窗 */}
-      <ResourceShareDialog
-        open={shareTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setShareTarget(null);
-        }}
-        resourceKind="paper"
-        resourceId={shareTarget?.id ?? null}
-        resourceName={shareTarget?.name ?? ""}
-        onChanged={() => void reloadData()}
-      />
+      {shareDialogMounted && (
+        <ResourceShareDialog
+          open={shareTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setShareTarget(null);
+          }}
+          resourceKind="paper"
+          resourceId={shareTarget?.id ?? null}
+          resourceName={shareTarget?.name ?? ""}
+          onChanged={() => void reloadData()}
+        />
+      )}
 
       {/* 删除试卷确认 Dialog */}
       <Dialog

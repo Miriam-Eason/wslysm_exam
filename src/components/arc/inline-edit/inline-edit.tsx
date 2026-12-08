@@ -2,7 +2,8 @@
 
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { TargetAndTransition, Variants } from "motion/react";
 import { Check, CircleAlert, Pencil, X } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -68,7 +69,7 @@ const iconEnter = { ...motionTokens.spring.snappy, opacity: { duration: motionTo
 /** The tick draws itself from its short stroke, the way a hand would write it. */
 function DrawnCheck({ reduced }: { reduced: boolean }) {
   return <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <motion.path d="M4 12.5l5 5L20 6.5" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: enter, delay: .06 }, opacity: { duration: .05, delay: .06 } }} />
+    <m.path d="M4 12.5l5 5L20 6.5" initial={reduced ? false : { pathLength: 0, opacity: 0 }} animate={{ pathLength: 1, opacity: 1 }} transition={{ pathLength: { duration: motionTokens.duration.standard, ease: enter, delay: .06 }, opacity: { duration: .05, delay: .06 } }} />
   </svg>;
 }
 
@@ -89,13 +90,13 @@ function Reveal({ id, message, reduced }: { id: string; message: { key: string; 
     observer.observe(node, { box: "border-box" });
     return () => { observer.disconnect(); height.stop(); };
   }, [height, reduced]);
-  return <motion.span className={styles.reveal} style={{ height }}>
+  return <m.span className={styles.reveal} style={{ height }}>
     <span ref={inner} id={id} className={styles.revealInner} aria-live="polite">
       <AnimatePresence mode="popLayout" initial={false} custom={1}>
-        {message && <motion.span key={message.key} className={styles.message} data-tone={message.tone} custom={1} variants={reduced ? textFade : textMotion} initial="enter" animate="rest" exit="exit">{message.node}</motion.span>}
+        {message && <m.span key={message.key} className={styles.message} data-tone={message.tone} custom={1} variants={reduced ? textFade : textMotion} initial="enter" animate="rest" exit="exit">{message.node}</m.span>}
       </AnimatePresence>
     </span>
-  </motion.span>;
+  </m.span>;
 }
 
 type CaretDocument = Document & {
@@ -316,26 +317,26 @@ export function InlineEdit({ value, onSave, label, validate, placeholder = "", m
   return <div ref={root} className={[styles.root, className].filter(Boolean).join(" ")} data-variant={variant} data-multiline={multiline || undefined} data-editing={editing || undefined}
     data-phase={phase} data-invalid={error ? "" : undefined} data-flash={flash ?? undefined} onBlur={onBlur}>
     <Tag className={styles.line}>
-      <motion.span ref={box} className={styles.box} style={multiline ? { height: boxHeight } : undefined}>
+      <m.span ref={box} className={styles.box} style={multiline ? { height: boxHeight } : undefined}>
         {/* The text stays in flow while editing, hidden and mirroring the draft, so it sizes the box and can roll back with motion on Escape. */}
         <button ref={display} type="button" className={styles.display} onClick={onDisplayClick} tabIndex={editing ? -1 : undefined}
           aria-label={`${label}: ${shown || placeholder}`} aria-describedby={describedBy(displayHintId)} aria-disabled={saving || undefined}>
           <span className={styles.layer} data-empty={layerText ? undefined : ""}>
             <AnimatePresence mode="popLayout" initial={false} custom={layer.direction}>
-              <motion.span key={layer.key} data-layer={layer.key} className={styles.text} custom={layer.direction} variants={reduced ? textFade : textMotion} initial="enter" animate="rest" exit="exit">
+              <m.span key={layer.key} data-layer={layer.key} className={styles.text} custom={layer.direction} variants={reduced ? textFade : textMotion} initial="enter" animate="rest" exit="exit">
                 {/* A zero-width space keeps the line box, so an empty field never collapses. */}
                 {(layerText || placeholder || "\u200b") + (multiline && editing ? "\u200b" : "")}
-              </motion.span>
+              </m.span>
             </AnimatePresence>
           </span>
         </button>
         {editing && (multiline
           ? <textarea ref={node => { control.current = node; }} {...fieldProps} rows={1} enterKeyHint="done" />
           : <input ref={node => { control.current = node; }} {...fieldProps} type="text" enterKeyHint="done" />)}
-        <motion.span ref={frame} className={styles.frame} style={multiline ? undefined : { width: frameWidth }}>
+        <m.span ref={frame} className={styles.frame} style={multiline ? undefined : { width: frameWidth }}>
           <span className={styles.slot}>
             <AnimatePresence initial={false}>
-              <motion.span key={slot} className={styles.slotItem} initial={reduced ? fadeIn : iconIn} animate={rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? { duration: motionTokens.duration.fast } : iconEnter}>
+              <m.span key={slot} className={styles.slotItem} initial={reduced ? fadeIn : iconIn} animate={rest} exit={reduced ? fadeOut : iconOut} transition={reduced ? { duration: motionTokens.duration.fast } : iconEnter}>
                 {slot === "edit" ? <span className={styles.actions}>
                   <button type="button" className={styles.save} aria-label={`Save ${noun}`} onPointerDown={event => event.preventDefault()} onClick={() => submit("button")}><Check size={15} strokeWidth={2} aria-hidden="true" /></button>
                   <button type="button" className={styles.cancel} aria-label="Cancel editing" onPointerDown={event => event.preventDefault()} onClick={cancel}><X size={15} strokeWidth={2} aria-hidden="true" /></button>
@@ -344,11 +345,11 @@ export function InlineEdit({ value, onSave, label, validate, placeholder = "", m
                   : slot === "saved" ? <span className={styles.saved} aria-hidden="true"><DrawnCheck reduced={reduced} /></span>
                   : slot === "failed" ? <CircleAlert className={styles.failedIcon} size={16} strokeWidth={1.75} aria-hidden="true" />
                   : <Pencil className={styles.pencil} size={14} strokeWidth={1.75} aria-hidden="true" onClick={() => startEdit(shown.length)} />}
-              </motion.span>
+              </m.span>
             </AnimatePresence>
           </span>
-        </motion.span>
-      </motion.span>
+        </m.span>
+      </m.span>
     </Tag>
     <Reveal id={messageId} message={message} reduced={reduced} />
     <span id={displayHintId} className={styles.srOnly}>Activate to edit.</span>

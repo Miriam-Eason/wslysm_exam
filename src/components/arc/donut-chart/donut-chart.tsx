@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type Ref } from "react";
-import { AnimatePresence, animate, frame, cancelFrame, motion, motionValue, useInView, useReducedMotion, type MotionValue, type Transition } from "motion/react";
+import { AnimatePresence, animate, frame, cancelFrame, motionValue, useInView, useReducedMotion, type MotionValue, type Transition } from "motion/react";
+import * as m from "motion/react-m";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./donut-chart.module.css";
 
@@ -407,7 +408,7 @@ export function DonutChart({ data, label, unit = "", formatValue = value => grou
         {drawn.map(item => <path key={item.key} ref={registerPath} data-key={item.key} className={styles.segment} data-active={item.key === current || undefined} data-dim={(current !== null && item.key !== current) || undefined} style={{ "--slice": colorFor(item) } as CSSProperties} />)}
       </svg>
       <div className={styles.center} aria-hidden="true">
-        {readouts.map((item, index) => <motion.span key={item.key} className={styles.readout} initial={false} {...drum(index - activeIndex, reduced)}>
+        {readouts.map((item, index) => <m.span key={item.key} className={styles.readout} initial={false} {...drum(index - activeIndex, reduced)}>
           <span
             className={styles.centerLabel}
             data-colored={item.meta?.labelColor ? "true" : undefined}
@@ -429,14 +430,14 @@ export function DonutChart({ data, label, unit = "", formatValue = value => grou
               item.meta ? <><Count value={total && !hidden.has(item.key) ? item.value / total : 0} format={shareText} reduced={reduced} /> of {totalLabel.toLowerCase()}</> : unit || " "
             )}
           </span>
-        </motion.span>)}
+        </m.span>)}
       </div>
     </div>
     {legend && slices.length > 0 && <ul className={styles.legend} aria-label={`${label}, segments${legendAction === "toggle" ? ". Press a segment to show or hide it" : ""}`} id={legendId} onPointerLeave={() => updatePreview(null)}>
       <AnimatePresence initial={false}>{slices.map((item, index) => {
         const off = hidden.has(item.key);
         // A row that joins or leaves (a part folding into Other, say) opens or closes its height, so the rows below and the card around them glide instead of jumping.
-        return <motion.li key={item.key} className={styles.item} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={reduced ? { duration: 0 } : spring.smooth}>
+        return <m.li key={item.key} className={styles.item} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={reduced ? { duration: 0 } : spring.smooth}>
           <button ref={node => { if (node) rows.current[index] = node; }} type="button" className={styles.row} aria-pressed={legendAction === "toggle" ? !off : selected === item.key} aria-label={off ? `${item.label}, hidden` : describe(item)} data-active={item.key === current || undefined} data-pinned={selected === item.key || undefined} data-hidden={off || undefined} style={{ "--slice": colorFor(item) } as CSSProperties}
             onClick={() => legendAction === "toggle" ? setHidden(item.key) : select(selected === item.key ? null : item.key)}
             onPointerEnter={event => { if (event.pointerType === "mouse") updatePreview(off ? null : item.key); }}
@@ -449,7 +450,7 @@ export function DonutChart({ data, label, unit = "", formatValue = value => grou
             <span className={styles.rowValue} aria-hidden="true"><Count value={item.value} format={formatValue} reduced={reduced} /></span>
             <span className={styles.rowShare} aria-hidden="true"><Count value={off || !total ? 0 : item.value / total} format={shareText} reduced={reduced} /></span>
           </button>
-        </motion.li>;
+        </m.li>;
       })}</AnimatePresence>
     </ul>}
     <p className={styles.srOnly}>{summary}</p>

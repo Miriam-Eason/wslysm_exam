@@ -2,7 +2,8 @@
 
 import { useId, useState, useSyncExternalStore } from "react";
 import type { ReactNode, SVGProps } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { Transition } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./icon-morph.module.css";
@@ -63,10 +64,10 @@ export function MenuIcon({ state = false, ...props }: IconMorphIconProps) {
   const reduced = useReducedFlag();
   const t = reduced ? instant : spring.morph;
   return <Frame {...props}>
-    <motion.path d="M4 6h16" initial={false} animate={state ? { y: 6, rotate: 45 } : { y: 0, rotate: 0 }} transition={t} />
-    <motion.path d="M4 12h16" initial={false} animate={state ? { opacity: 0, scaleX: .2 } : { opacity: 1, scaleX: 1 }}
+    <m.path d="M4 6h16" initial={false} animate={state ? { y: 6, rotate: 45 } : { y: 0, rotate: 0 }} transition={t} />
+    <m.path d="M4 12h16" initial={false} animate={state ? { opacity: 0, scaleX: .2 } : { opacity: 1, scaleX: 1 }}
       transition={reduced ? instant : { ...spring.snappy, opacity: { duration: motionTokens.duration.fast } }} />
-    <motion.path d="M4 18h16" initial={false} animate={state ? { y: -6, rotate: -45 } : { y: 0, rotate: 0 }} transition={t} />
+    <m.path d="M4 18h16" initial={false} animate={state ? { y: -6, rotate: -45 } : { y: 0, rotate: 0 }} transition={t} />
   </Frame>;
 }
 
@@ -79,7 +80,7 @@ export function PlayPauseIcon({ state = false, ...props }: IconMorphIconProps) {
   const reduced = useReducedFlag();
   const t = reduced ? instant : spring.morph;
   return <Frame {...props}>
-    {PLAY.map((d, index) => <motion.path key={index} d={d} fill="currentColor" strokeWidth={1.5} initial={false}
+    {PLAY.map((d, index) => <m.path key={index} d={d} fill="currentColor" strokeWidth={1.5} initial={false}
       animate={{ d: state ? PAUSE[index] : d }} transition={t} />)}
   </Frame>;
 }
@@ -89,8 +90,8 @@ export function PlusCheckIcon({ state = false, ...props }: IconMorphIconProps) {
   const reduced = useReducedFlag();
   const t = reduced ? instant : spring.morph;
   return <Frame {...props}>
-    <motion.path d="M12 5 L12 19" initial={false} animate={{ d: state ? "M20 6.5 L9.5 17" : "M12 5 L12 19" }} transition={t} />
-    <motion.path d="M5 12 L19 12" initial={false} animate={{ d: state ? "M4.5 12 L9.5 17" : "M5 12 L19 12" }} transition={t} />
+    <m.path d="M12 5 L12 19" initial={false} animate={{ d: state ? "M20 6.5 L9.5 17" : "M12 5 L12 19" }} transition={t} />
+    <m.path d="M5 12 L19 12" initial={false} animate={{ d: state ? "M4.5 12 L9.5 17" : "M5 12 L19 12" }} transition={t} />
   </Frame>;
 }
 
@@ -100,11 +101,11 @@ export function CopyCheckIcon({ state = false, ...props }: IconMorphIconProps) {
   const t = reduced ? instant : spring.smooth;
   const fade = reduced ? instant : { duration: motionTokens.duration.fast };
   return <Frame {...props}>
-    <motion.path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" initial={false}
+    <m.path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" initial={false}
       animate={state ? { x: 4, y: 4, opacity: 0 } : { x: 0, y: 0, opacity: 1 }} transition={{ ...t, opacity: fade }} />
-    <motion.rect x="8" y="8" width="14" height="14" rx="2" initial={false}
+    <m.rect x="8" y="8" width="14" height="14" rx="2" initial={false}
       animate={state ? { scale: .7, opacity: 0 } : { scale: 1, opacity: 1 }} transition={{ ...t, opacity: fade }} />
-    <motion.path d="M5 12.5 L9.5 17 L19 7.5" initial={false}
+    <m.path d="M5 12.5 L9.5 17 L19 7.5" initial={false}
       animate={state ? { pathLength: 1, opacity: 1 } : { pathLength: 0, opacity: 0 }}
       transition={reduced ? instant : { ...spring.smooth, delay: state ? .06 : 0, opacity: { duration: motionTokens.duration.instant, delay: state ? .06 : 0 } }} />
   </Frame>;
@@ -130,18 +131,18 @@ export function SunMoonIcon({ state = false, ...props }: IconMorphIconProps) {
     <defs>
       <mask id={`${id}-bite`} maskUnits="userSpaceOnUse" x="-8" y="-8" width="40" height="40">
         <rect x="-8" y="-8" width="40" height="40" fill="white" stroke="none" />
-        <motion.circle cx={30} cy={-6} r={6.5} fill="black" stroke="none" initial={false} animate={shadow} transition={t} />
+        <m.circle cx={30} cy={-6} r={6.5} fill="black" stroke="none" initial={false} animate={shadow} transition={t} />
       </mask>
       <clipPath id={`${id}-disc`}>
-        <motion.circle cx={12} cy={12} r={4.5} initial={false} animate={disc} transition={t} />
+        <m.circle cx={12} cy={12} r={4.5} initial={false} animate={disc} transition={t} />
       </clipPath>
     </defs>
-    <motion.circle cx={12} cy={12} r={4.5} mask={`url(#${id}-bite)`} initial={false} animate={disc} transition={t} />
-    <motion.circle cx={30} cy={-6} r={6.5} clipPath={`url(#${id}-disc)`} initial={false} animate={shadow} transition={t} />
-    <motion.g initial={false} animate={state ? { rotate: 90, scale: .4, opacity: 0 } : { rotate: 0, scale: 1, opacity: 1 }}
+    <m.circle cx={12} cy={12} r={4.5} mask={`url(#${id}-bite)`} initial={false} animate={disc} transition={t} />
+    <m.circle cx={30} cy={-6} r={6.5} clipPath={`url(#${id}-disc)`} initial={false} animate={shadow} transition={t} />
+    <m.g initial={false} animate={state ? { rotate: 90, scale: .4, opacity: 0 } : { rotate: 0, scale: 1, opacity: 1 }}
       transition={reduced ? instant : { ...spring.morph, opacity: { duration: motionTokens.duration.fast } }}>
       {RAYS.map(d => <path key={d} d={d} />)}
-    </motion.g>
+    </m.g>
   </Frame>;
 }
 
@@ -156,7 +157,7 @@ export interface ChevronIconProps extends IconMorphIconProps {
 export function ChevronIcon({ state = false, turn = 180, pointing = "down", ...props }: ChevronIconProps) {
   const reduced = useReducedFlag();
   return <Frame {...props}>
-    <motion.path d={pointing === "down" ? "M6 9 L12 15 L18 9" : "M9 6 L15 12 L9 18"} initial={false}
+    <m.path d={pointing === "down" ? "M6 9 L12 15 L18 9" : "M9 6 L15 12 L9 18"} initial={false}
       animate={{ rotate: state ? turn : 0 }} style={{ transformOrigin: "50% 50%" }} transition={reduced ? instant : spring.morph} />
   </Frame>;
 }
@@ -176,19 +177,19 @@ export function BellIcon({ state = false, ...props }: IconMorphIconProps) {
     <defs>
       <mask id={`${id}-cut`} maskUnits="userSpaceOnUse" x="-4" y="-4" width="32" height="32">
         <rect x="-4" y="-4" width="32" height="32" fill="white" stroke="none" />
-        <motion.path d="M3 3 L21 21" stroke="black" strokeWidth={5} initial={false} animate={slashOn} transition={slash} />
+        <m.path d="M3 3 L21 21" stroke="black" strokeWidth={5} initial={false} animate={slashOn} transition={slash} />
       </mask>
     </defs>
     <g mask={`url(#${id}-cut)`}>
       {/* motion: the bell swing is a one-shot physical ring, so it keeps its own longer keyframe timing. */}
-      <motion.g key={`bell-${rings}`} style={{ transformOrigin: "50% 0%" }}
+      <m.g key={`bell-${rings}`} style={{ transformOrigin: "50% 0%" }}
         animate={ring ? { rotate: [0, 16, -13, 9, -6, 3, 0] } : { rotate: 0 }} transition={{ duration: .9, ease: "easeOut" }}>
         <path d={BELL} />
-      </motion.g>
-      <motion.path key={`clapper-${rings}`} d={CLAPPER}
+      </m.g>
+      <m.path key={`clapper-${rings}`} d={CLAPPER}
         animate={ring ? { x: [0, -2.2, 2, -1.4, .9, -.4, 0] } : { x: 0 }} transition={{ duration: .9, ease: "easeOut", delay: .04 }} />
     </g>
-    <motion.path d="M3 3 L21 21" initial={false} animate={slashOn} transition={slash} />
+    <m.path d="M3 3 L21 21" initial={false} animate={slashOn} transition={slash} />
   </Frame>;
 }
 
@@ -206,18 +207,18 @@ export function HeartIcon({ state = false, className, ...props }: IconMorphIconP
   return <Frame {...props} className={[styles.heart, className].filter(Boolean).join(" ")} data-on={state ? "" : undefined} overflow="visible">
     {/* motion: the like burst (ring, sparks, heart pop) is a celebratory one-shot effect whose overshoot is the point. */}
     {burst && <g key={`burst-${likes}`} stroke="none">
-      <motion.circle cx={12} cy={12} fill="none" stroke="currentColor" initial={{ r: 4, strokeWidth: 3, opacity: .5 }}
+      <m.circle cx={12} cy={12} fill="none" stroke="currentColor" initial={{ r: 4, strokeWidth: 3, opacity: .5 }}
         animate={{ r: 13, strokeWidth: 0, opacity: 0 }} transition={{ duration: .5, ease: [...motionTokens.ease.enter] }} />
-      {SPARKS.map((spark, index) => <motion.circle key={index} cx={12} cy={12} r={spark.r} fill="currentColor"
+      {SPARKS.map((spark, index) => <m.circle key={index} cx={12} cy={12} r={spark.r} fill="currentColor"
         initial={{ x: spark.x * 7, y: spark.y * 7, opacity: 1, scale: 1 }}
         animate={{ x: spark.x * 14, y: spark.y * 14, opacity: 0, scale: .3 }}
         transition={{ duration: .55, delay: .05, ease: [...motionTokens.ease.enter] }} />)}
     </g>}
-    <motion.g key={`heart-${likes}`} style={{ transformOrigin: "50% 50%" }}
+    <m.g key={`heart-${likes}`} style={{ transformOrigin: "50% 50%" }}
       animate={burst ? { scale: [.72, 1.14, 1] } : { scale: 1 }} transition={{ duration: .45, ease: [...motionTokens.ease.enter] }}>
-      <motion.path d={HEART} initial={{ fillOpacity: state && !burst ? 1 : 0 }} animate={{ fillOpacity: state ? 1 : 0 }} fill="currentColor"
+      <m.path d={HEART} initial={{ fillOpacity: state && !burst ? 1 : 0 }} animate={{ fillOpacity: state ? 1 : 0 }} fill="currentColor"
         transition={reduced ? instant : { duration: motionTokens.duration.fast }} />
-    </motion.g>
+    </m.g>
   </Frame>;
 }
 

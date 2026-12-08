@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from "react";
-import { AnimatePresence, animate, cancelFrame, frame, motion, useInView, useMotionValue, usePresence, useReducedMotion, useTransform, type MotionValue, type Variants } from "motion/react";
+import { AnimatePresence, animate, cancelFrame, frame, useInView, useMotionValue, usePresence, useReducedMotion, useTransform, type MotionValue, type Variants } from "motion/react";
+import * as m from "motion/react-m";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./bar-chart.module.css";
 
@@ -129,7 +130,7 @@ function Bar({ id, place, value, delay, shown, active, frame, scale, height, red
     const w = frame.width.get() * frame.unit.get(), size = Math.min(w * FILL, MAX_BAR), center = centerOf(frame, slot.get());
     return barPath(center - size / 2, size, (amount.get() / scale.get()) * (height - TOP), height);
   });
-  return <motion.path className={styles.bar} data-key={id} data-active={active || undefined} d={d} />;
+  return <m.path className={styles.bar} data-key={id} data-active={active || undefined} d={d} />;
 }
 
 /** A value on the axis: its gridline and label ride the scale, so a taller range slides them down while new rows fade in above. */
@@ -140,23 +141,23 @@ function useRowY(value: number, scale: MotionValue<number>, height: number) {
 function Gridline({ value, scale, height }: { value: number; scale: MotionValue<number>; height: number }) {
   const y = useRowY(value, scale, height);
   if (value === 0) return null;
-  return <motion.line className={styles.grid} x1={0} x2="100%" y1={y} y2={y} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }} />;
+  return <m.line className={styles.grid} x1={0} x2="100%" y1={y} y2={y} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }} />;
 }
 
 function TickLabel({ value, scale, height, avoid, format }: { value: number; scale: MotionValue<number>; height: number; avoid: MotionValue<number> | null; format: (value: number) => string }) {
   const y = useRowY(value, scale, height);
   // A tick label makes way where the average label sits beside it.
   const opacity = useTransform(() => avoid ? clamp((Math.abs(y.get() - avoid.get()) - 10) / 6, 0, 1) : 1);
-  return <motion.span className={styles.tick} style={{ y }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>
-    <motion.span className={styles.tickText} style={{ opacity }}>{format(value)}</motion.span>
-  </motion.span>;
+  return <m.span className={styles.tick} style={{ y }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>
+    <m.span className={styles.tickText} style={{ opacity }}>{format(value)}</m.span>
+  </m.span>;
 }
 
 function AxisLabel({ text, size, shift, place, frame, reduced, color, active }: { text: string; size: number; shift: number; place: number; frame: Frame; reduced: boolean; color?: string; active?: boolean }) {
   const slot = usePlace(place, reduced);
   // Centred under its bar and carried by the zoom. A label at either end keeps the nudge that holds it inside the settled plot.
   const x = useTransform(() => centerOf(frame, slot.get()) - size / 2 + shift);
-  return <motion.span className={styles.axisLabel} data-active={active || undefined} style={{ x, color }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>{text}</motion.span>;
+  return <m.span className={styles.axisLabel} data-active={active || undefined} style={{ x, color }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: fadeFast }} transition={{ duration: duration.standard, ease: [...ease.standard] }}>{text}</m.span>;
 }
 
 /** Axis labels that fit once the range has settled: every label, else every second, third, and so on, counted back from the latest so the newest date always shows and spacing stays even. */
@@ -190,7 +191,7 @@ const fade: Variants = { hidden: { opacity: 0, y: 0, filter: "blur(0px)" }, show
 
 function Swap({ text, direction, reduced }: { text: string; direction: number; reduced: boolean }) {
   return <span className={styles.swap}><AnimatePresence mode="popLayout" initial={false} custom={direction}>
-    <motion.span key={text} className={styles.swapText} custom={direction} variants={reduced ? fade : rise} initial="hidden" animate="shown" exit="gone">{text}</motion.span>
+    <m.span key={text} className={styles.swapText} custom={direction} variants={reduced ? fade : rise} initial="hidden" animate="shown" exit="gone">{text}</m.span>
   </AnimatePresence></span>;
 }
 
@@ -214,16 +215,16 @@ function Roll({ text, direction, reduced }: { text: string; direction: number; r
   }, [reduced, width]);
   const chars = [...text];
   const variants = reduced ? fade : rise;
-  return <motion.span className={styles.roll} style={{ width }}>
+  return <m.span className={styles.roll} style={{ width }}>
     <span ref={sizer} className={styles.sizer} aria-hidden="true">{text}</span>
     <span className={styles.digits}><AnimatePresence mode="popLayout" initial={false} custom={direction} anchorX="right">
-      {chars.map((char, index) => <motion.span key={`p${chars.length - index}`} className={styles.digit} custom={direction} variants={variants} initial="hidden" animate="shown" exit="gone">
+      {chars.map((char, index) => <m.span key={`p${chars.length - index}`} className={styles.digit} custom={direction} variants={variants} initial="hidden" animate="shown" exit="gone">
         <AnimatePresence mode="popLayout" initial={false} custom={direction} anchorX="right">
-          <motion.span key={char} className={styles.digit} custom={direction} variants={variants} initial="hidden" animate="shown" exit="gone">{char}</motion.span>
+          <m.span key={char} className={styles.digit} custom={direction} variants={variants} initial="hidden" animate="shown" exit="gone">{char}</m.span>
         </AnimatePresence>
-      </motion.span>)}
+      </m.span>)}
     </AnimatePresence></span>
-  </motion.span>;
+  </m.span>;
 }
 
 const subscribeNothing = () => () => {};
@@ -403,17 +404,17 @@ export function BarChart({ data, label, period, unit = "", averageLabel = "Daily
       <div ref={plot} className={styles.plot} style={{ height }}>
         <svg className={styles.svg} width="100%" height={height} role="img" aria-label={summary}>
           <AnimatePresence initial={false}>{ticks.map(value => <Gridline key={value} value={value} scale={scale} height={height} />)}</AnimatePresence>
-          <motion.line className={styles.cursor} x1={cursorX} x2={cursorX} y1={TOP} y2={height} initial={false} animate={{ opacity: scrubbing ? 1 : 0 }} transition={reduced ? { duration: 0 } : fadeFast} />
+          <m.line className={styles.cursor} x1={cursorX} x2={cursorX} y1={TOP} y2={height} initial={false} animate={{ opacity: scrubbing ? 1 : 0 }} transition={reduced ? { duration: 0 } : fadeFast} />
           <AnimatePresence initial={false}>
             {data.map((item, at) => <Bar key={item.key} id={item.key} place={last - at} value={item.value} delay={known.fresh.get(item.key) ?? at * revealStep} shown={shown} active={index === at} frame={frame} scale={scale} height={height} reduced={reduced} />)}
           </AnimatePresence>
           <line className={styles.baseline} x1={0} x2="100%" y1={height - .5} y2={height - .5} />
-          {showAverage && <motion.line className={styles.mean} x1={0} x2="100%" y1={meanY} y2={meanY} initial={false} animate={{ opacity: shown ? 1 : 0 }} transition={reduced ? { duration: 0 } : { duration: duration.standard, delay: .12 }} />}
+          {showAverage && <m.line className={styles.mean} x1={0} x2="100%" y1={meanY} y2={meanY} initial={false} animate={{ opacity: shown ? 1 : 0 }} transition={reduced ? { duration: 0 } : { duration: duration.standard, delay: .12 }} />}
         </svg>
       </div>
       <div className={styles.gutter} aria-hidden="true">
         <AnimatePresence initial={false}>{ticks.map(value => <TickLabel key={value} value={value} scale={scale} height={height} avoid={avoid} format={formatValue} />)}</AnimatePresence>
-        {showAverage && <motion.span className={styles.meanLabel} style={{ y: meanY }} initial={false} animate={{ opacity: shown ? 1 : 0 }} transition={reduced ? { duration: 0 } : { duration: duration.standard, delay: .12 }}><motion.span className={styles.tickText}>{meanText}</motion.span></motion.span>}
+        {showAverage && <m.span className={styles.meanLabel} style={{ y: meanY }} initial={false} animate={{ opacity: shown ? 1 : 0 }} transition={reduced ? { duration: 0 } : { duration: duration.standard, delay: .12 }}><m.span className={styles.tickText}>{meanText}</m.span></m.span>}
       </div>
       <div className={styles.axis} aria-hidden="true">
         <AnimatePresence initial={false}>

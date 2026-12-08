@@ -1,6 +1,7 @@
 // 服务端二次鉴权（PRD §9 line113：鉴权在 middleware + handler 内双重校验）。
 // proxy.ts 是第一道路由网关；此处为受保护页面/接口提供第二道防线，
 // 即便未来 proxy matcher 漂移也不会裸奔。
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import type { NextResponse } from "next/server";
 import type { Session } from "next-auth";
@@ -35,7 +36,7 @@ function hasRoleAccess(session: Session, targetRole: Role): boolean {
   return false;
 }
 
-export async function requireRole(role: Role): Promise<Session> {
+export const requireRole = cache(async (role: Role): Promise<Session> => {
   const session = await auth();
   if (!session || !hasRoleAccess(session, role)) {
     redirect(LOGIN_PATH[role]);
@@ -70,7 +71,7 @@ export async function requireRole(role: Role): Promise<Session> {
   }
 
   return session;
-}
+});
 
 /**
  * API 路由版鉴权：成功返回 { session, userId }，失败返回 { error: NextResponse }。

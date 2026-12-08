@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { GripVertical, Plus, RefreshCw, Sparkles, Trash2, X } from "lucide-react";
-import { Reorder, useDragControls, useMotionValue, useReducedMotion } from "motion/react";
+import { useDragControls, useMotionValue, useReducedMotion } from "motion/react";
+import { Reorder } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { AnimatedCounter } from "@/components/arc/animated-counter/animated-counter";
 import { Button } from "@/components/arc/button/button";

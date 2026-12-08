@@ -4,12 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, GitMerge, GripVertical, Plus, Trash2, X } from "lucide-react";
 import {
   AnimatePresence,
-  Reorder,
-  motion,
   useDragControls,
   useMotionValue,
   useReducedMotion,
 } from "motion/react";
+import { m, Reorder } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { Checkbox } from "@/components/arc/checkbox/checkbox";
@@ -555,7 +554,7 @@ export function ChapterPanel({
       {/* 按需展开的添加章节栏 */}
       <AnimatePresence initial={false}>
         {mode === "add" && (
-          <motion.div
+          <m.div
             key="add-drawer"
             className={styles.addDrawerClip}
             initial={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
@@ -607,14 +606,14 @@ export function ChapterPanel({
                 添加
               </Button>
             </form>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       {/* 合并 / 删除模式引导提示 */}
       <AnimatePresence initial={false}>
         {(mode === "merge" || mode === "delete") && (
-          <motion.div
+          <m.div
             key={`mode-hint-${mode}`}
             className={styles.addDrawerClip}
             initial={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
@@ -643,7 +642,7 @@ export function ChapterPanel({
                   : "仅可删除 0 题章节，含题章节需先合并"}
               </span>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -726,7 +725,7 @@ export function ChapterPanel({
 
       <AnimatePresence initial={false}>
         {mode === "merge" && selectedChapters.length >= 2 && (
-          <motion.div
+          <m.div
             key="merge-bar"
             className={isCard ? styles.mergeBar : styles.mergeBarPlain}
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
@@ -781,7 +780,7 @@ export function ChapterPanel({
                 确认合并
               </Button>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </section>

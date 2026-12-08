@@ -2,7 +2,8 @@
 
 import { forwardRef, useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { animate, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { Transition } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./radio-cards.module.css";
@@ -125,7 +126,7 @@ export const RadioCards = forwardRef<HTMLDivElement, RadioCardsProps>(function R
   return <div ref={rootRef} role="radiogroup" aria-disabled={disabled || undefined} aria-required={required || undefined}
     className={[styles.root, className].filter(Boolean).join(" ")} data-layout={layout}
     style={{ "--min-column": `${minColumnWidth}px`, ...style } as CSSProperties} {...rest}>
-    <motion.span className={styles.ring} style={{ x, y, width: w, height: h, opacity: o }} aria-hidden="true" />
+    <m.span className={styles.ring} style={{ x, y, width: w, height: h, opacity: o }} aria-hidden="true" />
     {options.map((option, index) => {
       const checked = index === selectedIndex, off = !usable(option);
       const labelId = `${uid}-${index}-label`, descriptionId = `${uid}-${index}-description`;
@@ -134,7 +135,7 @@ export const RadioCards = forwardRef<HTMLDivElement, RadioCardsProps>(function R
         aria-labelledby={labelId} aria-describedby={description ? descriptionId : undefined} tabIndex={index === tabStop ? 0 : -1}
         data-checked={checked || undefined} onClick={() => { if (!off) select(option.value); }} onKeyDown={event => onKeyDown(event, index)}>
         <span className={styles.indicator} aria-hidden="true">
-          <motion.span className={styles.indicatorDot} initial={false} animate={{ scale: checked ? 1 : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy} />
+          <m.span className={styles.indicatorDot} initial={false} animate={{ scale: checked ? 1 : 0 }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy} />
         </span>
         <span className={styles.body}>
           <span id={labelId} className={styles.label}>

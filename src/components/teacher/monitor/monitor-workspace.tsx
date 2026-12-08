@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -13,7 +14,8 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
@@ -66,8 +68,16 @@ import {
   shiftLocalDateStr,
 } from "./formatters";
 import { MonitorAnalyticsSection } from "./monitor-analytics-section";
-import { MonitorExportDialog } from "./monitor-export-dialog";
-import { StudentMonitorPanel } from "./student-monitor-panel";
+const MonitorExportDialog = dynamic(
+  () =>
+    import("./monitor-export-dialog").then((mod) => mod.MonitorExportDialog),
+  { ssr: false },
+);
+const StudentMonitorPanel = dynamic(
+  () =>
+    import("./student-monitor-panel").then((mod) => mod.StudentMonitorPanel),
+  { ssr: false },
+);
 import styles from "./monitor-workspace.module.css";
 
 export type MonitorClassOption = {
@@ -247,7 +257,9 @@ export function MonitorWorkspace({
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
   const [heatmap, setHeatmap] = useState<ClassMonitorHeatmap | null>(initialHeatmap);
-  const [heatmapLoading, setHeatmapLoading] = useState<boolean>(false);
+  const [heatmapLoading, setHeatmapLoading] = useState<boolean>(
+    initialClassId !== null && initialHeatmap === null,
+  );
   const [heatmapError, setHeatmapError] = useState<string | null>(null);
 
   const [lastUpdatedMs, setLastUpdatedMs] = useState<number>(serverNowMs);
@@ -266,6 +278,8 @@ export function MonitorWorkspace({
 
   const [selectedStudent, setSelectedStudent] = useState<MonitorStudentRow | null>(null);
   const [exportDialogOpen, setExportDialogOpen] = useState<boolean>(false);
+  const studentMonitorMounted = useLazyMount(selectedStudent !== null);
+  const exportDialogMounted = useLazyMount(exportDialogOpen);
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
   const [mobileFilterOpen, setMobileFilterOpen] = useState<boolean>(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState<boolean>(false);
@@ -286,7 +300,9 @@ export function MonitorWorkspace({
       : "",
   );
   const heatmapRequestKeyRef = useRef<string>(
-    initialClassId !== null ? `${initialClassId}:${initialSubjectKey}` : "",
+    initialClassId !== null && initialHeatmap !== null
+      ? `${initialClassId}:${initialSubjectKey}`
+      : "",
   );
 
   const anyMobileOverlayOpen =
@@ -446,7 +462,12 @@ export function MonitorWorkspace({
     overviewRequestKeyRef.current = key;
     const controller = new AbortController();
     void fetchOverview(classId, subjectKey, range, startDate, endDate, controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (overviewRequestKeyRef.current === key) {
+        overviewRequestKeyRef.current = "";
+      }
+    };
   }, [classId, subjectKey, range, startDate, endDate, fetchOverview]);
 
   // 热力图仅在切换班级或课程时加载
@@ -459,7 +480,12 @@ export function MonitorWorkspace({
     heatmapRequestKeyRef.current = key;
     const controller = new AbortController();
     void fetchHeatmap(classId, subjectKey, controller.signal);
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (heatmapRequestKeyRef.current === key) {
+        heatmapRequestKeyRef.current = "";
+      }
+    };
   }, [classId, subjectKey, fetchHeatmap]);
 
   async function handleManualRefresh() {
@@ -1153,7 +1179,7 @@ export function MonitorWorkspace({
       {/* 移动端中上部居中 ExpandingSearch 覆盖层 */}
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-monitor-search"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -1201,7 +1227,7 @@ export function MonitorWorkspace({
                 }}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -1214,7 +1240,7 @@ export function MonitorWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-            <motion.button
+            <m.button
               key="monitor-back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1238,13 +1264,13 @@ export function MonitorWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="monitor-rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1267,9 +1293,9 @@ export function MonitorWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="monitor-rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1299,7 +1325,7 @@ export function MonitorWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -1370,7 +1396,7 @@ export function MonitorWorkspace({
       </BottomSheet>
 
       {/* 学生个人时间线与答卷下钻面板 */}
-      {classId > 0 && (
+      {classId > 0 && studentMonitorMounted && (
         <StudentMonitorPanel
           student={selectedStudent}
           classId={classId}
@@ -1385,7 +1411,7 @@ export function MonitorWorkspace({
       )}
 
       {/* 学情分析导出预览弹窗 */}
-      {overview && (
+      {overview && exportDialogMounted && (
         <MonitorExportDialog
           open={exportDialogOpen}
           onOpenChange={setExportDialogOpen}

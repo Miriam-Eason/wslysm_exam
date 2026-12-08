@@ -1,4 +1,5 @@
 // 教师端资源鉴权、统一共享权限解析与系部/科目辅助（服务端专用）
+import { cache } from "react";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
@@ -63,28 +64,30 @@ export async function getTeacherContext(teacherId: number): Promise<TeacherConte
   });
 }
 
-export async function getTeacherShellMeta(teacherId: number): Promise<TeacherShellMeta | null> {
-  const row = await prisma.teacher.findUnique({
-    where: { id: teacherId },
-    select: {
-      id: true,
-      name: true,
-      username: true,
-      isAdmin: true,
-      departmentId: true,
-      department: { select: { name: true } },
-    },
-  });
-  if (!row) return null;
-  return {
-    id: row.id,
-    name: row.name,
-    username: row.username,
-    isAdmin: row.isAdmin,
-    departmentId: row.departmentId,
-    departmentName: row.department?.name ?? null,
-  };
-}
+export const getTeacherShellMeta = cache(
+  async (teacherId: number): Promise<TeacherShellMeta | null> => {
+    const row = await prisma.teacher.findUnique({
+      where: { id: teacherId },
+      select: {
+        id: true,
+        name: true,
+        username: true,
+        isAdmin: true,
+        departmentId: true,
+        department: { select: { name: true } },
+      },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      name: row.name,
+      username: row.username,
+      isAdmin: row.isAdmin,
+      departmentId: row.departmentId,
+      departmentName: row.department?.name ?? null,
+    };
+  },
+);
 
 /**
  * 解析教师对题库或试卷的权限角色：

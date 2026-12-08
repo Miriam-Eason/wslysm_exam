@@ -13,7 +13,8 @@ import {
   RefreshCw,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { Button } from "@/components/arc/button/button";
 import { DropdownMenu, type DropdownItem } from "@/components/arc/dropdown-menu/dropdown-menu";
@@ -654,7 +655,7 @@ export function DashboardWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && (
-            <motion.button
+            <m.button
               key="dashboard-back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -678,13 +679,13 @@ export function DashboardWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="dashboard-rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -707,9 +708,9 @@ export function DashboardWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="dashboard-rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -739,7 +740,7 @@ export function DashboardWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>

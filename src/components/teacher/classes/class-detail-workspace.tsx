@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   Activity,
@@ -14,7 +15,8 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Button } from "@/components/arc/button/button";
@@ -39,15 +41,23 @@ import {
 import { useToastStack } from "@/components/arc/toast-stack/toast-stack";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
-import {
-  StudentMonitorPanel,
-  type StudentMonitorTarget,
-} from "@/components/teacher/monitor/student-monitor-panel";
+import type { StudentMonitorTarget } from "@/components/teacher/monitor/student-monitor-panel";
+const StudentMonitorPanel = dynamic(
+  () =>
+    import("@/components/teacher/monitor/student-monitor-panel").then(
+      (mod) => mod.StudentMonitorPanel,
+    ),
+  { ssr: false },
+);
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { DEFAULT_STUDENT_PASSWORD } from "@/lib/constants";
 import { AddStudentContent } from "./add-student-content";
-import { ImportStudentsContent } from "./import-students-content";
+const ImportStudentsContent = dynamic(
+  () =>
+    import("./import-students-content").then((mod) => mod.ImportStudentsContent),
+  { ssr: false },
+);
 import type { ClassDetailMeta, ClassStudentItem } from "./types";
 import styles from "./class-detail-workspace.module.css";
 
@@ -101,6 +111,8 @@ export function ClassDetailWorkspace({
   const [addOpen, setAddOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [activeStudent, setActiveStudent] = useState<StudentMonitorTarget | null>(null);
+  const importMounted = useLazyMount(importOpen);
+  const studentMonitorMounted = useLazyMount(activeStudent !== null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -616,7 +628,7 @@ export function ClassDetailWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -640,13 +652,13 @@ export function ClassDetailWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -669,9 +681,9 @@ export function ClassDetailWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -701,7 +713,7 @@ export function ClassDetailWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -738,16 +750,18 @@ export function ClassDetailWorkspace({
       )}
 
       {/* 学生个人学情与答卷明细（复用学情监控组件） */}
-      <StudentMonitorPanel
-        student={activeStudent}
-        classId={classMeta.id}
-        subjectKey="all"
-        range="30d"
-        serverNowMs={serverNowMs}
-        isDesktop={isDesktop}
-        allowFilters
-        onClose={() => setActiveStudent(null)}
-      />
+      {studentMonitorMounted && (
+        <StudentMonitorPanel
+          student={activeStudent}
+          classId={classMeta.id}
+          subjectKey="all"
+          range="30d"
+          serverNowMs={serverNowMs}
+          isDesktop={isDesktop}
+          allowFilters
+          onClose={() => setActiveStudent(null)}
+        />
+      )}
 
       {/* 导入学生：桌面端 Drawer / 移动端 BottomSheet */}
       {isDesktop ? (
@@ -757,6 +771,36 @@ export function ClassDetailWorkspace({
             title="导入学生"
             description="上传由模板导出的 .xlsx 文件，预检无误后批量导入本班。"
           >
+            {importMounted && (
+              <ImportStudentsContent
+                classId={classMeta.id}
+                onCancel={() => setImportOpen(false)}
+                onImported={(d) => {
+                  setImportOpen(false);
+                  toast({
+                    type: "success",
+                    title: `导入完成：新增 ${d.createdStudents} 人，加入本班 ${d.enrolled} 人`,
+                    description:
+                      d.skipped || d.nameConflicts || d.invalid
+                        ? `跳过 ${d.skipped} · 姓名冲突 ${d.nameConflicts} · 异常 ${d.invalid}`
+                        : undefined,
+                  });
+                  router.refresh();
+                }}
+              />
+            )}
+          </DrawerContent>
+        </Drawer>
+      ) : (
+        <BottomSheet
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          title="导入学生"
+          description="上传 .xlsx 名单文件并预检。"
+          detents={[0.78, 0.94]}
+          closeLabel="关闭"
+        >
+          {importMounted && (
             <ImportStudentsContent
               classId={classMeta.id}
               onCancel={() => setImportOpen(false)}
@@ -773,33 +817,7 @@ export function ClassDetailWorkspace({
                 router.refresh();
               }}
             />
-          </DrawerContent>
-        </Drawer>
-      ) : (
-        <BottomSheet
-          open={importOpen}
-          onOpenChange={setImportOpen}
-          title="导入学生"
-          description="上传 .xlsx 名单文件并预检。"
-          detents={[0.78, 0.94]}
-          closeLabel="关闭"
-        >
-          <ImportStudentsContent
-            classId={classMeta.id}
-            onCancel={() => setImportOpen(false)}
-            onImported={(d) => {
-              setImportOpen(false);
-              toast({
-                type: "success",
-                title: `导入完成：新增 ${d.createdStudents} 人，加入本班 ${d.enrolled} 人`,
-                description:
-                  d.skipped || d.nameConflicts || d.invalid
-                    ? `跳过 ${d.skipped} · 姓名冲突 ${d.nameConflicts} · 异常 ${d.invalid}`
-                    : undefined,
-              });
-              router.refresh();
-            }}
-          />
+          )}
         </BottomSheet>
       )}
     </TeacherShell>

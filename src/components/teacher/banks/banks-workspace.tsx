@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,7 +24,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { ActionSwap } from "@/components/arc/action-swap/action-swap";
 import { AvatarGroup } from "@/components/arc/avatar-group/avatar-group";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
@@ -54,7 +56,13 @@ import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/teacher-shell";
-import { ResourceShareDialog } from "@/components/teacher/shared/resource-share-dialog";
+const ResourceShareDialog = dynamic(
+  () =>
+    import("@/components/teacher/shared/resource-share-dialog").then(
+      (mod) => mod.ResourceShareDialog,
+    ),
+  { ssr: false },
+);
 import {
   buildCollaboratorAvatars,
   formatShareSummaryText,
@@ -112,6 +120,7 @@ export function BanksWorkspace({
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<BankSummary | null>(null);
   const [shareTarget, setShareTarget] = useState<BankSummary | null>(null);
+  const shareDialogMounted = useLazyMount(shareTarget !== null);
   const [deleteTarget, setDeleteTarget] = useState<BankSummary | null>(null);
 
   const desktopSearchRef = useRef<HTMLInputElement>(null);
@@ -524,7 +533,7 @@ export function BanksWorkspace({
               }}
             >
               {subjectFilter === "all" && (
-                <motion.span
+                <m.span
                   layoutId={`subject-pill-${groupKey}`}
                   className={styles.subjectActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -552,7 +561,7 @@ export function BanksWorkspace({
                   }}
                 >
                   {selected && (
-                    <motion.span
+                    <m.span
                       layoutId={`subject-pill-${groupKey}`}
                       className={styles.subjectActivePill}
                       transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -583,7 +592,7 @@ export function BanksWorkspace({
               }}
             >
               {subjectFilter === "none" && (
-                <motion.span
+                <m.span
                   layoutId={`subject-pill-${groupKey}`}
                   className={styles.subjectActivePill}
                   transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
@@ -1025,7 +1034,7 @@ export function BanksWorkspace({
 
       <AnimatePresence initial={false}>
         {showInlineChapterPanel && selectedSubject && (
-          <motion.div
+          <m.div
             key="chapter-col"
             className={styles.chapterColumnWrap}
             initial={reduced ? { opacity: 0 } : { width: 0, opacity: 0, x: 14 }}
@@ -1060,7 +1069,7 @@ export function BanksWorkspace({
                 onClose={() => setChapterCollapsed(true)}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -1192,7 +1201,7 @@ export function BanksWorkspace({
       {/* 移动端中上部浮现 ExpandingSearch 覆盖条 */}
       <AnimatePresence>
         {mobileSearchOpen && (
-          <motion.div
+          <m.div
             key="mobile-expanding-search-overlay"
             className={styles.mobileSearchBackdrop}
             initial={{ opacity: 0 }}
@@ -1237,7 +1246,7 @@ export function BanksWorkspace({
                 }}
               />
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
 
@@ -1250,7 +1259,7 @@ export function BanksWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && !mobileSearchOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1274,13 +1283,13 @@ export function BanksWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1306,9 +1315,9 @@ export function BanksWorkspace({
               {hasFacetIndicator && (
                 <span className={styles.collapsedDot} aria-hidden="true" />
               )}
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1338,7 +1347,7 @@ export function BanksWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -1444,16 +1453,18 @@ export function BanksWorkspace({
       })()}
 
       {/* 共享设置弹窗 */}
-      <ResourceShareDialog
-        open={shareTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setShareTarget(null);
-        }}
-        resourceKind="bank"
-        resourceId={shareTarget?.id ?? null}
-        resourceName={shareTarget?.name ?? ""}
-        onChanged={() => void reloadData()}
-      />
+      {shareDialogMounted && (
+        <ResourceShareDialog
+          open={shareTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setShareTarget(null);
+          }}
+          resourceKind="bank"
+          resourceId={shareTarget?.id ?? null}
+          resourceName={shareTarget?.name ?? ""}
+          onChanged={() => void reloadData()}
+        />
+      )}
 
       {/* 删除题库确认 Dialog（内置 Arc ConfirmMorph） */}
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => !open && setDeleteTarget(null)}>

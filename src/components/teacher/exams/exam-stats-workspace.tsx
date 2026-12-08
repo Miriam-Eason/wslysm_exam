@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ArrowUp,
@@ -16,7 +17,8 @@ import {
   Square,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
 import { Button } from "@/components/arc/button/button";
@@ -56,9 +58,17 @@ import {
   type EditDeadlineTarget,
   type ReopenExamTarget,
 } from "./exam-lifecycle-dialogs";
-import { ExportPreviewDialog } from "./export-preview-dialog";
+const ExportPreviewDialog = dynamic(
+  () =>
+    import("./export-preview-dialog").then((mod) => mod.ExportPreviewDialog),
+  { ssr: false },
+);
 import { ScoreDistributionBoard } from "./score-distribution-board";
-import { StudentAttemptPanel } from "./student-attempt-panel";
+const StudentAttemptPanel = dynamic(
+  () =>
+    import("./student-attempt-panel").then((mod) => mod.StudentAttemptPanel),
+  { ssr: false },
+);
 import {
   computeExamStatus,
   formatExamDateTime,
@@ -204,7 +214,7 @@ function QuestionAnalysisRow({ q }: { q: QuestionStat }) {
 
       <AnimatePresence initial={false}>
         {hasOptions && expanded && (
-          <motion.div
+          <m.div
             key="options"
             className={styles.optionPanelWrap}
             initial={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
@@ -251,7 +261,7 @@ function QuestionAnalysisRow({ q }: { q: QuestionStat }) {
                 );
               })}
             </div>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>
@@ -290,6 +300,7 @@ export function ExamStatsWorkspace({
   const [loadingClass, setLoadingClass] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const exportDialogMounted = useLazyMount(exportDialogOpen);
   const [closeTarget, setCloseTarget] = useState<CloseExamTarget | null>(null);
   const [reopenTarget, setReopenTarget] = useState<ReopenExamTarget | null>(null);
   const [editDeadlineTarget, setEditDeadlineTarget] = useState<EditDeadlineTarget | null>(null);
@@ -305,6 +316,7 @@ export function ExamStatsWorkspace({
   const [studentPage, setStudentPage] = useState(1);
   const [questionSort, setQuestionSort] = useState<"order" | "accuracy">("accuracy");
   const [drillStudent, setDrillStudent] = useState<StudentRow | null>(null);
+  const attemptPanelMounted = useLazyMount(drillStudent !== null);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileClassSheetOpen, setMobileClassSheetOpen] = useState(false);
@@ -1134,7 +1146,7 @@ export function ExamStatsWorkspace({
       >
         <AnimatePresence>
           {!isDesktop && showBackToTop && !mobileNavOpen && (
-            <motion.button
+            <m.button
               key="back-to-top"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1158,13 +1170,13 @@ export function ExamStatsWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-            </motion.button>
+            </m.button>
           )}
         </AnimatePresence>
 
         <AnimatePresence mode="popLayout" initial={false}>
           {railCollapsed && !mobileNavOpen ? (
-            <motion.button
+            <m.button
               key="rail-collapsed"
               type="button"
               className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1187,9 +1199,9 @@ export function ExamStatsWorkspace({
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
               <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
-            </motion.button>
+            </m.button>
           ) : (
-            <motion.div
+            <m.div
               key="rail-expanded"
               className={styles.floatingRailLayer}
               initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1219,7 +1231,7 @@ export function ExamStatsWorkspace({
                 className={styles.mobileFloatingTray}
                 items={mobileRailItems}
               />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -1247,16 +1259,18 @@ export function ExamStatsWorkspace({
       </BottomSheet>
 
       {/* 成绩单导出预览弹窗 */}
-      <ExportPreviewDialog
-        open={exportDialogOpen}
-        onOpenChange={setExportDialogOpen}
-        exam={examMeta}
-        stats={stats}
-        selectedClassId={selectedClassId}
-        scopeLabel={exportScopeLabel}
-        rows={exportRows}
-        sortState={studentSort}
-      />
+      {exportDialogMounted && (
+        <ExportPreviewDialog
+          open={exportDialogOpen}
+          onOpenChange={setExportDialogOpen}
+          exam={examMeta}
+          stats={stats}
+          selectedClassId={selectedClassId}
+          scopeLabel={exportScopeLabel}
+          rows={exportRows}
+          sortState={studentSort}
+        />
+      )}
 
       {/* 结束收卷 / 收缴草稿 / 继续开放 / 修改截止时间弹窗 */}
       <CloseExamDialog
@@ -1298,13 +1312,15 @@ export function ExamStatsWorkspace({
       />
 
       {/* 学生答卷下钻面板 */}
-      <StudentAttemptPanel
-        examId={exam.id}
-        maxScore={stats.maxScore}
-        student={drillStudent}
-        isDesktop={isDesktop}
-        onClose={() => setDrillStudent(null)}
-      />
+      {attemptPanelMounted && (
+        <StudentAttemptPanel
+          examId={exam.id}
+          maxScore={stats.maxScore}
+          student={drillStudent}
+          isDesktop={isDesktop}
+          onClose={() => setDrillStudent(null)}
+        />
+      )}
     </TeacherShell>
   );
 }

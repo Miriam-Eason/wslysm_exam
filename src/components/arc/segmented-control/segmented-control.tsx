@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { LayoutGroup, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import { motionTokens } from "../lib/motion-tokens";
 import { Tooltip } from "../tooltip/tooltip";
 import styles from "./segmented-control.module.css";
@@ -66,7 +67,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
   };
 
   return <div className={`${styles.root} ${className ?? ""}`} role="group" aria-label={label} data-full-width={fullWidth || undefined}>
-    <LayoutGroup id={id}><motion.div ref={track} layoutScroll className={styles.track}>
+    <LayoutGroup id={id}><m.div ref={track} layoutScroll className={styles.track}>
       {options.map((option, index) => {
         const button = (
           <button
@@ -82,7 +83,7 @@ export default function SegmentedControl({ options, value, onValueChange, label,
             onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined}
             onFocus={onOptionIntent ? () => onOptionIntent(option.value) : undefined}
           >
-            {value === option.value && <motion.span className={styles.selection} layoutId="selection" layoutDependency={value} transition={reduced ? { duration: 0 } : motionTokens.spring.morph} aria-hidden="true" />}
+            {value === option.value && <m.span className={styles.selection} layoutId="selection" layoutDependency={value} transition={reduced ? { duration: 0 } : motionTokens.spring.morph} aria-hidden="true" />}
             <span className={styles.label}>{option.label}{option.accessory}</span>
           </button>
         );
@@ -94,6 +95,6 @@ export default function SegmentedControl({ options, value, onValueChange, label,
           button
         );
       })}
-    </motion.div></LayoutGroup>
+    </m.div></LayoutGroup>
   </div>;
 }

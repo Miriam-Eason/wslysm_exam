@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -17,7 +18,8 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m, useLazyMount } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { AnimatedCounter } from "@/components/arc/animated-counter/animated-counter";
 import { BottomSheet } from "@/components/arc/bottom-sheet/bottom-sheet";
@@ -59,7 +61,11 @@ import type { ComposerBankOption } from "@/components/teacher/shared/types";
 import { useCrossBankComposer } from "@/components/teacher/shared/use-cross-bank-composer";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { QUESTION_TYPE_LABELS } from "@/lib/question";
-import { PaperPreviewOverlay } from "./paper-preview-overlay";
+const PaperPreviewOverlay = dynamic(
+  () =>
+    import("./paper-preview-overlay").then((mod) => mod.PaperPreviewOverlay),
+  { ssr: false },
+);
 import {
   buildPresetDeadlineDate,
   combineDeadlineToIso,
@@ -130,6 +136,7 @@ export function NewExamWorkspace({
   const [paperSearch, setPaperSearch] = useState("");
   const [previewPaper, setPreviewPaper] = useState<WizardPaperOption | null>(null);
   const [previewOverlayOpen, setPreviewOverlayOpen] = useState(false);
+  const previewOverlayMounted = useLazyMount(previewOverlayOpen);
 
   const [trackBTab, setTrackBTab] = useState<"config" | "preview">("config");
   const composer = useCrossBankComposer({
@@ -1332,7 +1339,7 @@ export function NewExamWorkspace({
                     )}
 
                     <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
+                      <m.div
                         key={`desktop-exam-step-${currentStep}`}
                         initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -1351,7 +1358,7 @@ export function NewExamWorkspace({
                         transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
                       >
                         {stepPanels[currentStep]}
-                      </motion.div>
+                      </m.div>
                     </AnimatePresence>
                   </div>
 
@@ -1506,7 +1513,7 @@ export function NewExamWorkspace({
         >
           <AnimatePresence>
             {showBackToTop && !mobileNavOpen && !mobileStepsOpen && (
-              <motion.button
+              <m.button
                 key="new-exam-back-to-top"
                 type="button"
                 className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1530,13 +1537,13 @@ export function NewExamWorkspace({
                 transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
               >
                 <ArrowUp size={20} strokeWidth={1.75} aria-hidden={true} />
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
 
           <AnimatePresence mode="popLayout" initial={false}>
             {railCollapsed && !mobileNavOpen ? (
-              <motion.button
+              <m.button
                 key="new-exam-rail-collapsed"
                 type="button"
                 className={`${styles.floatingRailLayer} ${styles.circleFab}`}
@@ -1560,9 +1567,9 @@ export function NewExamWorkspace({
               >
                 <IconMorph name="menu" state={false} size={20} strokeWidth={1.75} />
                 {hasStepError && <span className={styles.collapsedDot} aria-hidden="true" />}
-              </motion.button>
+              </m.button>
             ) : (
-              <motion.div
+              <m.div
                 key="new-exam-rail-expanded"
                 className={styles.floatingRailLayer}
                 initial={reduced ? { opacity: 0 } : { opacity: 0, scale: 0.88, y: 12 }}
@@ -1592,7 +1599,7 @@ export function NewExamWorkspace({
                   className={styles.mobileFloatingTray}
                   items={mobileRailItems}
                 />
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </div>
@@ -1639,17 +1646,19 @@ export function NewExamWorkspace({
       </BottomSheet>
 
       {/* 标准试卷题目预览抽屉 / 底部抽屉 */}
-      <PaperPreviewOverlay
-        paper={previewPaper}
-        open={previewOverlayOpen}
-        onOpenChange={setPreviewOverlayOpen}
-        isDesktop={isDesktop}
-        selectedPaperId={selectedPaperId}
-        onSelectPaper={(paper) => {
-          setSourceType("PAPER");
-          selectPaper(paper);
-        }}
-      />
+      {previewOverlayMounted && (
+        <PaperPreviewOverlay
+          paper={previewPaper}
+          open={previewOverlayOpen}
+          onOpenChange={setPreviewOverlayOpen}
+          isDesktop={isDesktop}
+          selectedPaperId={selectedPaperId}
+          onSelectPaper={(paper) => {
+            setSourceType("PAPER");
+            selectPaper(paper);
+          }}
+        />
+      )}
     </TeacherShell>
   );
 }

@@ -4,7 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, Save, Sparkles } from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, useReducedMotion } from "motion/react";
+import { m } from "@/components/motion";
 import { Alert } from "@/components/arc/alert/alert";
 import { Breadcrumb } from "@/components/arc/breadcrumb/breadcrumb";
 import { Button } from "@/components/arc/button/button";
@@ -374,7 +375,7 @@ export function NewPaperWorkspace({
                     )}
 
                     <AnimatePresence mode="wait" initial={false}>
-                      <motion.div
+                      <m.div
                         key={`desktop-step-${currentStep}`}
                         initial={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -393,7 +394,7 @@ export function NewPaperWorkspace({
                         transition={reduced ? { duration: 0 } : motionTokens.spring.smooth}
                       >
                         {stepPanels[currentStep]}
-                      </motion.div>
+                      </m.div>
                     </AnimatePresence>
                   </div>
 

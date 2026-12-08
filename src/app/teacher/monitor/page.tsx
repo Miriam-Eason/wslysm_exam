@@ -2,7 +2,6 @@ import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getTeacherShellMeta } from "@/lib/teacher-access";
 import {
-  getClassMonitorHeatmap,
   getClassMonitorOverview,
   resolveMonitorRange,
   toShanghaiDateStr,
@@ -66,21 +65,16 @@ export default async function TeacherMonitorPage({
   );
   const initialSubjectParam = sp.subject?.trim() || "all";
 
-  const [initialOverview, initialHeatmap] =
+  const initialOverview =
     initialClassId !== null
-      ? await Promise.all([
-          getClassMonitorOverview(teacherId, initialClassId, {
-            subjectKey: initialSubjectParam,
-            range: resolvedRange.range,
-            startDate: resolvedRange.startDate,
-            endDate: resolvedRange.endDate,
-          }),
-          getClassMonitorHeatmap(teacherId, initialClassId, {
-            subjectKey: initialSubjectParam,
-            days: 180,
-          }),
-        ])
-      : [null, null];
+      ? await getClassMonitorOverview(teacherId, initialClassId, {
+          subjectKey: initialSubjectParam,
+          range: resolvedRange.range,
+          startDate: resolvedRange.startDate,
+          endDate: resolvedRange.endDate,
+          departmentId: teacherMeta?.departmentId,
+        })
+      : null;
 
   return (
     <MonitorWorkspace
@@ -101,7 +95,7 @@ export default async function TeacherMonitorPage({
       todayDate={todayDate}
       serverNowMs={serverNowMs}
       initialOverview={initialOverview}
-      initialHeatmap={initialHeatmap}
+      initialHeatmap={null}
     />
   );
 }

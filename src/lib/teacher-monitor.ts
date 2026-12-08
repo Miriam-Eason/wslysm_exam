@@ -201,7 +201,6 @@ type ScopedExam = {
   subjectKey: string;
   subjectName: string;
   subjectColor: string;
-  maxScore: number;
 };
 
 type ScopedBank = {
@@ -371,20 +370,38 @@ export function resolveMonitorRange(
   };
 }
 
+async function loadExamMaxScoreMap(examIds: number[]): Promise<Map<number, number>> {
+  if (examIds.length === 0) return new Map();
+  const rows = await prisma.examQuestion.groupBy({
+    by: ["examId"],
+    where: { examId: { in: examIds } },
+    _sum: { score: true },
+  });
+  return new Map(rows.map((r) => [r.examId, r._sum.score ?? 0]));
+}
+
 /**
  * 严格按当前教师数据范围加载班级课程上下文：
  * - 校验教师是否授课该班级
  * - 仅包含当前教师本人发布给该班的考试/练习
  * - 仅包含当前教师本人自建或已收藏同系部题库
  */
-async function loadTeacherClassScope(teacherId: number, classId: number) {
-  const cls = await loadClassForTeacher(classId, teacherId);
+async function loadTeacherClassScope(
+  teacherId: number,
+  classId: number,
+  options?: { departmentId?: number | null },
+) {
+  const [cls, teacher] = await Promise.all([
+    loadClassForTeacher(classId, teacherId),
+    options?.departmentId !== undefined
+      ? Promise.resolve({ departmentId: options.departmentId })
+      : prisma.teacher.findUnique({
+          where: { id: teacherId },
+          select: { departmentId: true },
+        }),
+  ]);
   if (!cls || !cls.teaches) return null;
 
-  const teacher = await prisma.teacher.findUnique({
-    where: { id: teacherId },
-    select: { departmentId: true },
-  });
   const deptId = teacher?.departmentId ?? null;
 
   const [exams, ownBanks, savedBankRows] = await Promise.all([
@@ -400,7 +417,6 @@ async function loadTeacherClassScope(teacherId: number, classId: number) {
         type: true,
         subjectId: true,
         subjectRef: { select: { id: true, name: true, color: true } },
-        examQuestions: { select: { score: true } },
       },
     }),
     prisma.questionBank.findMany({
@@ -446,7 +462,6 @@ async function loadTeacherClassScope(teacherId: number, classId: number) {
     subjectKey: subjectKeyFromId(e.subjectId),
     subjectName: e.subjectRef?.name ?? UNCATEGORIZED_SUBJECT_NAME,
     subjectColor: e.subjectRef?.color ?? UNCATEGORIZED_SUBJECT_COLOR,
-    maxScore: e.examQuestions.reduce((sum, q) => sum + q.score, 0),
   }));
 
   const bankMap = new Map<number, ScopedBank>();
@@ -607,9 +622,20 @@ export async function getClassMonitorOverview(
     date?: string | null;
     startDate?: string | null;
     endDate?: string | null;
+    departmentId?: number | null;
   },
 ): Promise<ClassMonitorOverview | null> {
-  const scope = await loadTeacherClassScope(teacherId, classId);
+  const [scope, enrollments] = await Promise.all([
+    loadTeacherClassScope(teacherId, classId, { departmentId: options.departmentId }),
+    prisma.enrollment.findMany({
+      where: { classId, student: { deletedAt: null } },
+      orderBy: { student: { studentNo: "asc" } },
+      select: {
+        studentId: true,
+        student: { select: { id: true, studentNo: true, name: true } },
+      },
+    }),
+  ]);
   if (!scope) return null;
 
   const { startAt, endAt, ...rangeInfo } = resolveMonitorRange({
@@ -625,18 +651,9 @@ export async function getClassMonitorOverview(
     options.subjectKey,
   );
 
-  const enrollments = await prisma.enrollment.findMany({
-    where: { classId, student: { deletedAt: null } },
-    orderBy: { student: { studentNo: "asc" } },
-    select: {
-      studentId: true,
-      student: { select: { id: true, studentNo: true, name: true } },
-    },
-  });
   const studentIds = enrollments.map((e) => e.studentId);
   const examIds = exams.map((e) => e.id);
   const bankIds = banks.map((b) => b.id);
-  const examMap = new Map(exams.map((e) => [e.id, e]));
 
   const prevPeriod = resolvePreviousPeriod(rangeInfo);
   let trendSpanDays = 14;
@@ -648,23 +665,19 @@ export async function getClassMonitorOverview(
     trendSpanDays = 30;
     trendStartDate = rangeInfo.startDate;
   }
-  const reuseCurrentForTrend = trendStartDate === rangeInfo.startDate;
   const trendStartAt = new Date(`${trendStartDate}T00:00:00.000+08:00`);
+
+  let minWindowStartAt = startAt;
+  if (prevPeriod.startAt < minWindowStartAt) minWindowStartAt = prevPeriod.startAt;
+  if (trendStartAt < minWindowStartAt) minWindowStartAt = trendStartAt;
 
   const hasExams = studentIds.length > 0 && examIds.length > 0;
   const hasBanks = studentIds.length > 0 && bankIds.length > 0;
 
-  const [
-    attempts,
-    practiceLogs,
-    prevAttempts,
-    prevPracticeLogs,
-    fetchedTrendAttempts,
-    fetchedTrendPracticeLogs,
-  ] = await Promise.all([
+  const [allAttempts, allPracticeLogs] = await Promise.all([
     hasExams
       ? prisma.attempt.findMany({
-          where: buildAttemptWhere(examIds, studentIds, startAt, endAt),
+          where: buildAttemptWhere(examIds, studentIds, minWindowStartAt, endAt),
           select: {
             id: true,
             examId: true,
@@ -683,70 +696,57 @@ export async function getClassMonitorOverview(
           where: {
             bankId: { in: bankIds },
             studentId: { in: studentIds },
-            createdAt: { gte: startAt, lte: endAt },
+            createdAt: { gte: minWindowStartAt, lte: endAt },
           },
           select: {
             studentId: true,
             isCorrect: true,
             durationSec: true,
-            createdAt: true,
-          },
-        })
-      : Promise.resolve([]),
-    hasExams
-      ? prisma.attempt.findMany({
-          where: buildAttemptWhere(examIds, studentIds, prevPeriod.startAt, prevPeriod.endAt),
-          select: {
-            examId: true,
-            studentId: true,
-            status: true,
-            score: true,
-            elapsedSec: true,
-          },
-        })
-      : Promise.resolve([]),
-    hasBanks
-      ? prisma.selfPracticeLog.findMany({
-          where: {
-            bankId: { in: bankIds },
-            studentId: { in: studentIds },
-            createdAt: { gte: prevPeriod.startAt, lte: prevPeriod.endAt },
-          },
-          select: {
-            studentId: true,
-            isCorrect: true,
-            durationSec: true,
-          },
-        })
-      : Promise.resolve([]),
-    !reuseCurrentForTrend && hasExams
-      ? prisma.attempt.findMany({
-          where: buildAttemptWhere(examIds, studentIds, trendStartAt, endAt),
-          select: {
-            studentId: true,
-            startedAt: true,
-            lastSavedAt: true,
-            submittedAt: true,
-          },
-        })
-      : Promise.resolve([]),
-    !reuseCurrentForTrend && hasBanks
-      ? prisma.selfPracticeLog.findMany({
-          where: {
-            bankId: { in: bankIds },
-            studentId: { in: studentIds },
-            createdAt: { gte: trendStartAt, lte: endAt },
-          },
-          select: {
-            studentId: true,
             createdAt: true,
           },
         })
       : Promise.resolve([]),
   ]);
 
-  const trendAttempts = reuseCurrentForTrend ? attempts : fetchedTrendAttempts;
-  const trendPracticeLogs = reuseCurrentForTrend ? practiceLogs : fetchedTrendPracticeLogs;
+  const startMs = startAt.getTime();
+  const endMs = endAt.getTime();
+  const prevStartMs = prevPeriod.startAt.getTime();
+  const prevEndMs = prevPeriod.endAt.getTime();
+  const trendStartMs = trendStartAt.getTime();
+
+  const attempts: Array<(typeof allAttempts)[number]> = [];
+  const prevAttempts: Array<(typeof allAttempts)[number]> = [];
+  const trendAttempts: Array<(typeof allAttempts)[number]> = [];
+  const neededExamIdSet = new Set<number>();
+
+  for (const a of allAttempts) {
+    const activityAt =
+      a.status === "SUBMITTED"
+        ? (a.submittedAt ?? a.lastSavedAt ?? a.startedAt)
+        : (a.lastSavedAt ?? a.startedAt);
+    const ms = activityAt.getTime();
+    const inCur = ms >= startMs && ms <= endMs;
+    const inPrev = ms >= prevStartMs && ms <= prevEndMs;
+    const inTrend = ms >= trendStartMs && ms <= endMs;
+    if (inCur) attempts.push(a);
+    if (inPrev) prevAttempts.push(a);
+    if (inTrend) trendAttempts.push(a);
+    if ((inCur || inPrev) && a.status === "SUBMITTED" && a.score !== null) {
+      neededExamIdSet.add(a.examId);
+    }
+  }
+
+  const practiceLogs: Array<(typeof allPracticeLogs)[number]> = [];
+  const prevPracticeLogs: Array<(typeof allPracticeLogs)[number]> = [];
+  const trendPracticeLogs: Array<(typeof allPracticeLogs)[number]> = [];
+  for (const log of allPracticeLogs) {
+    const ms = log.createdAt.getTime();
+    if (ms >= startMs && ms <= endMs) practiceLogs.push(log);
+    if (ms >= prevStartMs && ms <= prevEndMs) prevPracticeLogs.push(log);
+    if (ms >= trendStartMs && ms <= endMs) trendPracticeLogs.push(log);
+  }
+
+  const examMaxScoreMap = await loadExamMaxScoreMap(Array.from(neededExamIdSet));
 
   // 0-23 时柱状分桶（东八区）
   const hourlyBuckets = Array.from({ length: 24 }, (_, hour) => ({
@@ -798,7 +798,7 @@ export async function getClassMonitorOverview(
     acc.examStudySec += Math.max(0, a.elapsedSec);
     if (a.status === "SUBMITTED") {
       acc.examSubmittedCount += 1;
-      const maxScore = examMap.get(a.examId)?.maxScore ?? 0;
+      const maxScore = examMaxScoreMap.get(a.examId) ?? 0;
       if (maxScore > 0 && a.score !== null) {
         const pct = (a.score / maxScore) * 100;
         acc.examPctSum += pct;
@@ -895,7 +895,7 @@ export async function getClassMonitorOverview(
     prevActiveStudentIds.add(a.studentId);
     prevTotalStudySec += Math.max(0, a.elapsedSec);
     if (a.status === "SUBMITTED") {
-      const maxScore = examMap.get(a.examId)?.maxScore ?? 0;
+      const maxScore = examMaxScoreMap.get(a.examId) ?? 0;
       if (maxScore > 0 && a.score !== null) {
         prevExamPctSum += (a.score / maxScore) * 100;
         prevExamPctCount += 1;
@@ -1041,9 +1041,15 @@ export async function getClassMonitorOverview(
 export async function getClassMonitorHeatmap(
   teacherId: number,
   classId: number,
-  options: { subjectKey?: string | null; days?: number },
+  options: { subjectKey?: string | null; days?: number; departmentId?: number | null },
 ): Promise<ClassMonitorHeatmap | null> {
-  const scope = await loadTeacherClassScope(teacherId, classId);
+  const [scope, enrollments] = await Promise.all([
+    loadTeacherClassScope(teacherId, classId, { departmentId: options.departmentId }),
+    prisma.enrollment.findMany({
+      where: { classId, student: { deletedAt: null } },
+      select: { studentId: true },
+    }),
+  ]);
   if (!scope) return null;
 
   const clampedDays = Math.min(365, Math.max(30, Math.floor(options.days ?? 180)));
@@ -1059,10 +1065,6 @@ export async function getClassMonitorHeatmap(
     options.subjectKey,
   );
 
-  const enrollments = await prisma.enrollment.findMany({
-    where: { classId, student: { deletedAt: null } },
-    select: { studentId: true },
-  });
   const studentIds = enrollments.map((e) => e.studentId);
   const examIds = exams.map((e) => e.id);
   const bankIds = banks.map((b) => b.id);
@@ -1151,16 +1153,16 @@ export async function getStudentMonitorTimeline(
     endDate?: string | null;
   },
 ): Promise<StudentMonitorTimeline | null> {
-  const scope = await loadTeacherClassScope(teacherId, classId);
-  if (!scope) return null;
-
-  const enrollment = await prisma.enrollment.findFirst({
-    where: { classId, studentId, student: { deletedAt: null } },
-    select: {
-      student: { select: { id: true, studentNo: true, name: true } },
-    },
-  });
-  if (!enrollment) return null;
+  const [scope, enrollment] = await Promise.all([
+    loadTeacherClassScope(teacherId, classId),
+    prisma.enrollment.findFirst({
+      where: { classId, studentId, student: { deletedAt: null } },
+      select: {
+        student: { select: { id: true, studentNo: true, name: true } },
+      },
+    }),
+  ]);
+  if (!scope || !enrollment) return null;
 
   const isAllRange = options.range === "all";
   let rangeInfo: StudentTimelineRangeInfo;
@@ -1247,6 +1249,10 @@ export async function getStudentMonitorTimeline(
       : Promise.resolve([]),
   ]);
 
+  const examMaxScoreMap = await loadExamMaxScoreMap(
+    Array.from(new Set(attempts.map((a) => a.examId))),
+  );
+
   const examEntries: TimelineExamEntry[] = attempts.map((a) => {
     const meta = examMap.get(a.examId)!;
     const ended = a.submittedAt ?? a.lastSavedAt ?? a.startedAt;
@@ -1265,7 +1271,7 @@ export async function getStudentMonitorTimeline(
       endedAt: ended.toISOString(),
       elapsedSec: Math.max(0, a.elapsedSec),
       score: a.score,
-      maxScore: meta.maxScore,
+      maxScore: examMaxScoreMap.get(a.examId) ?? 0,
     };
   });
 

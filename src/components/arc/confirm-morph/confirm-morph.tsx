@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, Ref } from "react";
-import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
+import { AnimatePresence, animate, useIsPresent, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from "motion/react";
+import * as m from "motion/react-m";
 import type { AnimationPlaybackControls, MotionValue, Transition, Variants } from "motion/react";
 import { CircleAlert, LoaderCircle } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -132,20 +133,20 @@ function Face({ id, reduced, onSize, children, labelledBy }: { id: FaceKey; redu
     observer.observe(node);
     return () => observer.disconnect();
   }, [id, onSize, present]);
-  return <motion.div ref={ref} className={styles.face} data-face={id} role={labelledBy ? "group" : undefined} aria-labelledby={labelledBy}
-    variants={reduced ? reducedFace : faceVariants} initial="hidden" animate="shown" exit="gone" inert={!present || undefined}>{children}</motion.div>;
+  return <m.div ref={ref} className={styles.face} data-face={id} role={labelledBy ? "group" : undefined} aria-labelledby={labelledBy}
+    variants={reduced ? reducedFace : faceVariants} initial="hidden" animate="shown" exit="gone" inert={!present || undefined}>{children}</m.div>;
 }
 
 function Part({ reduced, className, children }: { reduced: boolean; className?: string; children: ReactNode }) {
-  return <motion.span className={[styles.part, className].filter(Boolean).join(" ")} variants={reduced ? reducedPart : partVariants}>{children}</motion.span>;
+  return <m.span className={[styles.part, className].filter(Boolean).join(" ")} variants={reduced ? reducedPart : partVariants}>{children}</m.span>;
 }
 
 /** A success disc that pops in with a tick drawing across it, the moment the action lands. */
 function Check({ reduced }: { reduced: boolean }) {
   return <svg className={styles.check} viewBox="0 0 18 18" fill="none" aria-hidden="true">
-    <motion.circle className={styles.checkDisc} cx="9" cy="9" r="8" style={{ transformOrigin: "9px 9px" }}
+    <m.circle className={styles.checkDisc} cx="9" cy="9" r="8" style={{ transformOrigin: "9px 9px" }}
       initial={reduced ? false : { scale: .7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ scale: physical(motionTokens.spring.snappy), opacity: { duration: motionTokens.duration.instant } }} />
-    <motion.path className={styles.checkTick} d="M5.6 9.3 7.8 11.4 12.4 6.7" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"
+    <m.path className={styles.checkTick} d="M5.6 9.3 7.8 11.4 12.4 6.7" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"
       initial={reduced ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: motionTokens.duration.standard, ease: enter, delay: .06 }} />
   </svg>;
 }
@@ -154,7 +155,7 @@ function Check({ reduced }: { reduced: boolean }) {
 function Ring({ progress }: { progress: MotionValue<number> }) {
   return <svg className={styles.ring} viewBox="0 0 16 16" fill="none" aria-hidden="true">
     <circle className={styles.ringTrack} cx="8" cy="8" r="6.25" strokeWidth="1.75" />
-    <motion.circle className={styles.ringFill} cx="8" cy="8" r="6.25" strokeWidth="1.75" strokeLinecap="round" style={{ pathLength: progress, rotate: -90, transformOrigin: "8px 8px" }} />
+    <m.circle className={styles.ringFill} cx="8" cy="8" r="6.25" strokeWidth="1.75" strokeLinecap="round" style={{ pathLength: progress, rotate: -90, transformOrigin: "8px 8px" }} />
   </svg>;
 }
 
@@ -162,11 +163,11 @@ function Ring({ progress }: { progress: MotionValue<number> }) {
 function Seconds({ value, reduced }: { value: number; reduced: boolean }) {
   return <span className={styles.seconds}>
     <AnimatePresence initial={false} mode="popLayout">
-      <motion.span key={value} className={styles.digit}
+      <m.span key={value} className={styles.digit}
         initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4, filter: `blur(${blur.subtle}px)` }}
         animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
         exit={reduced ? { opacity: 0 } : { opacity: 0, y: -4, filter: `blur(${blur.subtle}px)` }}
-        transition={{ duration: motionTokens.duration.fast, ease: enter }}>{value}</motion.span>
+        transition={{ duration: motionTokens.duration.fast, ease: enter }}>{value}</m.span>
     </AnimatePresence>
   </span>;
 }
@@ -396,7 +397,7 @@ export function ConfirmMorph({
       onPointerDown={holdPointer} onPointerUp={releaseHold} onPointerCancel={releaseHold} onLostPointerCapture={releaseHold}
       onKeyDown={event => holdKeys(event, true)} onKeyUp={event => holdKeys(event, false)} onBlur={releaseHold} onContextMenu={event => event.preventDefault()}>
       <span>{confirmLabel}</span>
-      <motion.span className={styles.fill} style={{ clipPath: fillClip }} aria-hidden="true"><span>{confirmLabel}</span></motion.span>
+      <m.span className={styles.fill} style={{ clipPath: fillClip }} aria-hidden="true"><span>{confirmLabel}</span></m.span>
     </button>
     : <button type="button" className={styles.confirm} data-autofocus onClick={answer} onKeyDown={event => { if (event.repeat) event.preventDefault(); }}>{confirmLabel}</button>;
 
@@ -439,11 +440,11 @@ export function ConfirmMorph({
     data-disabled={disabled || undefined} tabIndex={-1} onKeyDown={onKeyDown} aria-busy={state === "pending" || undefined}
     onPointerEnter={() => { holds.current.hover = true; sync(); }} onPointerLeave={() => { holds.current.hover = false; sync(); }}
     onPointerCancel={() => { holds.current.hover = false; sync(); }}>
-    <motion.div className={styles.surface} style={{ width }}>
+    <m.div className={styles.surface} style={{ width }}>
       <AnimatePresence initial={false}>
         <Face key={faceKey} id={faceKey} reduced={reduced} onSize={onFaceSize} labelledBy={faceKey === "confirming" ? promptId : undefined}>{face}</Face>
       </AnimatePresence>
-    </motion.div>
+    </m.div>
     <span className={styles.srOnly} role="status" aria-live="polite">{announcement}</span>
   </div>;
 }

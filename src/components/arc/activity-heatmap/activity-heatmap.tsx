@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, FocusEvent, KeyboardEvent, PointerEvent, ReactNode } from "react";
-import { AnimatePresence, animate, motion, useInView, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, useInView, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./activity-heatmap.module.css";
@@ -142,26 +143,26 @@ function RollingNumber({ value, locale, reduced }: { value: number; locale: stri
     to: { opacity: 1, y: "0em", filter: "blur(0px)" },
     gone: (direction: number) => reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: `${-.3 * direction}em`, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.instant, ease: standard } },
   };
-  return <motion.span className={styles.rollingFrame} style={{ width }} aria-hidden="true"><span ref={inner} className={styles.rolling}>
+  return <m.span className={styles.rollingFrame} style={{ width }} aria-hidden="true"><span ref={inner} className={styles.rolling}>
     {chars.map((char, index) => {
       const place = chars.length - index;
       return <span key={place} className={styles.place}>
         <AnimatePresence mode="popLayout" initial={false} custom={state.direction}>
-          <motion.span key={char} className={styles.placeChar} custom={state.direction} variants={variants} initial="from" animate="to" exit="gone"
-            transition={reduced ? { duration: motionTokens.duration.fast } : { duration: motionTokens.duration.standard, ease: enter, delay: Math.min(place * .018, .09) }}>{char}</motion.span>
+          <m.span key={char} className={styles.placeChar} custom={state.direction} variants={variants} initial="from" animate="to" exit="gone"
+            transition={reduced ? { duration: motionTokens.duration.fast } : { duration: motionTokens.duration.standard, ease: enter, delay: Math.min(place * .018, .09) }}>{char}</m.span>
         </AnimatePresence>
       </span>;
     })}
-  </span></motion.span>;
+  </span></m.span>;
 }
 
 /** A short word that changes rises in from a soft blur while the old one lifts away a little faster. */
 function RiseText({ text, reduced, children }: { text: string; reduced: boolean; children?: ReactNode }) {
   return <span className={styles.rise} aria-hidden="true">
     <AnimatePresence mode="popLayout" initial={false}>
-      <motion.span key={text} className={styles.riseLine} initial={reduced ? { opacity: 0 } : { opacity: 0, y: "0.3em", filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: "0em", filter: "blur(0px)" }}
+      <m.span key={text} className={styles.riseLine} initial={reduced ? { opacity: 0 } : { opacity: 0, y: "0.3em", filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: "0em", filter: "blur(0px)" }}
         exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, y: "-0.3em", filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.instant, ease: standard } }}
-        transition={{ duration: reduced ? motionTokens.duration.fast : motionTokens.duration.standard, ease: enter }}>{children ?? text}</motion.span>
+        transition={{ duration: reduced ? motionTokens.duration.fast : motionTokens.duration.standard, ease: enter }}>{children ?? text}</m.span>
     </AnimatePresence>
   </span>;
 }
@@ -421,20 +422,20 @@ export function ActivityHeatmap({ days, label, period, unit: unitProp = CONTRIBU
       </span>
     </div>
 
-    <motion.div className={styles.tip} style={{ x: tipX, y: tipY }} aria-hidden="true">
-      <motion.div className={styles.bubble} style={{ x: "-50%" }} initial={false} animate={open && tip ? { opacity: 1, scale: 1 } : { opacity: 0, scale: reduced ? 1 : .96 }}
+    <m.div className={styles.tip} style={{ x: tipX, y: tipY }} aria-hidden="true">
+      <m.div className={styles.bubble} style={{ x: "-50%" }} initial={false} animate={open && tip ? { opacity: 1, scale: 1 } : { opacity: 0, scale: reduced ? 1 : .96 }}
         transition={reduced ? { duration: open ? motionTokens.duration.fast : motionTokens.duration.instant } : open ? { ...motionTokens.spring.snappy, opacity: { duration: motionTokens.duration.fast, ease: enter } } : { duration: motionTokens.duration.instant, ease: standard }}>
-        <motion.span className={styles.tipBody} style={{ width: tipWidth }}>
+        <m.span className={styles.tipBody} style={{ width: tipWidth }}>
           <span ref={measureRef} className={styles.tipMeasure}><span className={styles.tipPrimary}>{tip?.primary}</span><span className={styles.tipSecondary}>{tip?.secondary}</span></span>
           <AnimatePresence mode="popLayout" initial={false} custom={change}>
-            {tip && <motion.span key={tip.key} className={styles.tipLines} custom={change} variants={tipText(reduced)} initial="from" animate="to" exit="gone" transition={{ duration: reduced ? motionTokens.duration.fast : motionTokens.duration.standard, ease: enter }}>
+            {tip && <m.span key={tip.key} className={styles.tipLines} custom={change} variants={tipText(reduced)} initial="from" animate="to" exit="gone" transition={{ duration: reduced ? motionTokens.duration.fast : motionTokens.duration.standard, ease: enter }}>
               <span className={styles.tipPrimary}>{tip.primary}</span>
               <span className={styles.tipSecondary}>{tip.secondary}</span>
-            </motion.span>}
+            </m.span>}
           </AnimatePresence>
-        </motion.span>
-      </motion.div>
-    </motion.div>
+        </m.span>
+      </m.div>
+    </m.div>
   </div>;
 }
 

@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
+import { AnimatePresence, animate, useMotionValue, useReducedMotion } from "motion/react";
+import * as m from "motion/react-m";
 import type { Transition, Variants } from "motion/react";
 import { Check, ChevronDown, Search, X } from "lucide-react";
 import { motionTokens } from "../lib/motion-tokens";
@@ -384,11 +385,11 @@ export function MorphSelect({ label, hideLabel = false, items, value, defaultVal
   return <div ref={rootRef} className={[styles.root, className].filter(Boolean).join(" ")} style={rootStyle} data-open={open || undefined} data-align={align} data-disabled={disabled || undefined} onBlur={onBlur}>
     <span id={labelId} className={hideLabel ? styles.srOnly : styles.label}>{label}</span>
 
-    <motion.div className={styles.anchor} style={{ width: anchorW }}>
+    <m.div className={styles.anchor} style={{ width: anchorW }}>
       {/* Sizes the closed trigger. It holds the chosen label with the trigger's own padding, so the width spring has a target before anything moves. */}
       <span ref={measureRef} className={`${styles.trigger} ${styles.measure}`} aria-hidden="true">{renderValue(selectedOption)}</span>
 
-      <motion.div className={styles.shape} style={{ width: shapeW, height: shapeH, borderRadius: radius }}>
+      <m.div className={styles.shape} style={{ width: shapeW, height: shapeH, borderRadius: radius }}>
         <div className={styles.lid}>
           <button ref={triggerRef} type="button" className={styles.trigger} role="combobox" aria-labelledby={labelId} aria-haspopup="listbox" aria-expanded={open} aria-controls={listId}
             aria-activedescendant={open && !canSearch && current !== null ? optionId(indexOf.get(current) ?? 0) : undefined}
@@ -397,15 +398,15 @@ export function MorphSelect({ label, hideLabel = false, items, value, defaultVal
             onKeyDown={event => onKey(event, false)} onKeyUp={event => { if (event.key === " ") window.setTimeout(() => { suppressClick.current = false; }); }}>
             <span ref={slotRef} className={styles.slot} data-hidden={showSearch || undefined}>
               <AnimatePresence initial={false} custom={changeForLayer}>
-                <motion.span key={layerKey} className={styles.layer} custom={changeForLayer} variants={reduced ? valueFade : valueVariants} initial="enter" animate="rest" exit="exit"
+                <m.span key={layerKey} className={styles.layer} custom={changeForLayer} variants={reduced ? valueFade : valueVariants} initial="enter" animate="rest" exit="exit"
                   transition={reduced ? { duration: motionTokens.duration.instant } : changeForLayer.fly ? { x: FLY, y: FLY, opacity: { duration: 0 } } : { y: GLIDE, opacity: { duration: motionTokens.duration.fast, ease: enter }, filter: { duration: motionTokens.duration.fast, ease: enter } }}>
                   {renderValue(selectedOption)}
-                </motion.span>
+                </m.span>
               </AnimatePresence>
             </span>
           </button>
 
-          {canSearch && <motion.div className={styles.searchRow} inert={!showSearch || undefined} initial={false}
+          {canSearch && <m.div className={styles.searchRow} inert={!showSearch || undefined} initial={false}
             animate={showSearch ? { opacity: 1, filter: "blur(0px)" } : { opacity: 0, filter: reduced ? "blur(0px)" : `blur(${blur.subtle}px)` }}
             transition={showSearch ? { duration: motionTokens.duration.fast, ease: enter, delay: reduced ? 0 : .02 } : { duration: motionTokens.duration.instant, ease: standard }}>
             <Search className={styles.searchIcon} size={16} strokeWidth={1.75} aria-hidden="true" />
@@ -414,27 +415,27 @@ export function MorphSelect({ label, hideLabel = false, items, value, defaultVal
               placeholder={searchPlaceholder ?? selectedOption?.label ?? "Search"} value={query} autoComplete="off" spellCheck={false}
               onChange={event => onQuery(event.target.value)} onKeyDown={event => onKey(event, true)} />
             <AnimatePresence initial={false}>
-              {query && <motion.button key="clear" type="button" className={styles.clear} aria-label="Clear search" onPointerDown={event => event.preventDefault()}
+              {query && <m.button key="clear" type="button" className={styles.clear} aria-label="Clear search" onPointerDown={event => event.preventDefault()}
                 onClick={() => { onQuery(""); inputRef.current?.focus(); }}
                 initial={{ opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .7, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? { duration: 0 } : GLIDE}>
                 <X size={14} strokeWidth={1.75} aria-hidden="true" />
-              </motion.button>}
+              </m.button>}
             </AnimatePresence>
             <button type="button" className={styles.closeHit} aria-label={`Close ${label.toLowerCase()}`} onClick={() => close(true)} />
-          </motion.div>}
+          </m.div>}
 
-          <motion.span className={styles.chevron} aria-hidden="true" initial={false} animate={{ rotate: open ? 180 : 0 }} transition={reduced ? { duration: 0 } : GLIDE}>
+          <m.span className={styles.chevron} aria-hidden="true" initial={false} animate={{ rotate: open ? 180 : 0 }} transition={reduced ? { duration: 0 } : GLIDE}>
             <ChevronDown size={16} strokeWidth={1.75} />
-          </motion.span>
+          </m.span>
         </div>
 
-        <motion.div ref={listFaceRef} className={styles.listFace}
+        <m.div ref={listFaceRef} className={styles.listFace}
           inert={!open || undefined} aria-hidden={!open || undefined} initial={false}
           animate={open ? { opacity: 1, y: 0, filter: "blur(0px)" } : { opacity: 0, y: reduced ? 0 : -4, filter: reduced ? "blur(0px)" : `blur(${blur.subtle}px)` }}
           transition={open ? { y: GROW, opacity: { duration: motionTokens.duration.fast, ease: enter, delay: reduced ? 0 : .03 }, filter: { duration: motionTokens.duration.fast, ease: enter, delay: reduced ? 0 : .03 } } : { duration: motionTokens.duration.instant, ease: standard }}>
           <div ref={scrollRef} className={styles.scroll}>
             <div id={listId} className={styles.options} role="listbox" aria-labelledby={labelId}>
-              <motion.span className={styles.highlight} style={{ y: hy, height: hh, opacity: ho }} aria-hidden="true" />
+              <m.span className={styles.highlight} style={{ y: hy, height: hh, opacity: ho }} aria-hidden="true" />
               {visibleSections.map(section => {
                 const rows = section.options.map(option => {
                   const index = indexOf.get(option.value) ?? 0;
@@ -460,9 +461,9 @@ export function MorphSelect({ label, hideLabel = false, items, value, defaultVal
               {resultCount === 0 && <p className={styles.empty}>No matches for “{query.trim()}”</p>}
             </div>
           </div>
-        </motion.div>
-      </motion.div>
-    </motion.div>
+        </m.div>
+      </m.div>
+    </m.div>
 
     {name && <input type="hidden" name={name} value={selected ?? ""} />}
     <span className={styles.srOnly} role="status" aria-live="polite">{announcement}</span>
