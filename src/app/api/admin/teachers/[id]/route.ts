@@ -1,6 +1,6 @@
 // 超管：教师账号编辑 / 删除（PRD §13）
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
@@ -44,7 +44,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     parsed.data.departmentId !== undefined && parsed.data.departmentId !== target.departmentId;
 
   const passwordHash = parsed.data.password
-    ? await bcrypt.hash(parsed.data.password, 10)
+    ? await hashPassword(parsed.data.password, 10)
     : undefined;
 
   const result = await prisma.$transaction(async (tx) => {

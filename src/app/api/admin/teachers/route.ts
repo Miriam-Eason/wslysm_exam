@@ -1,6 +1,6 @@
 // 超管：教师账号列表 / 新建（PRD §13 `/api/admin/teachers`）
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail, parsePagination } from "@/lib/api";
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+    const passwordHash = await hashPassword(parsed.data.password, 10);
     const created = await prisma.teacher.create({
       data: {
         username: parsed.data.username,

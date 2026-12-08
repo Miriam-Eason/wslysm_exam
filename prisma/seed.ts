@@ -9,7 +9,7 @@ import {
   ResourceMemberRole,
   Prisma,
 } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { hash } from "@node-rs/bcrypt";
 import { createHash } from "crypto";
 
 const prisma = new PrismaClient();
@@ -86,8 +86,8 @@ async function main() {
   const advanceDept = await prisma.department.create({
     data: { name: "升学部", sortOrder: 2 },
   });
-  const adminHash = await bcrypt.hash("admin123", 10);
-  const teacherHash = await bcrypt.hash("teacher123", 10);
+  const adminHash = await hash("admin123", { cost: 10 });
+  const teacherHash = await hash("teacher123", { cost: 10 });
 
   await prisma.teacher.create({
     data: {
@@ -175,7 +175,7 @@ async function main() {
 
   // ---------- 学生（默认密码整批只算一次哈希）----------
   console.log("🎓 创建 30 名学生...");
-  const studentHash = await bcrypt.hash(DEFAULT_STUDENT_PWD, 10);
+  const studentHash = await hash(DEFAULT_STUDENT_PWD, { cost: 10 });
   const surnames = ["王", "李", "张", "刘", "陈", "杨", "赵", "黄", "周", "吴"];
   const givenNames = ["伟", "芳", "娜", "敏", "静", "强", "磊", "洋", "勇", "艳"];
 

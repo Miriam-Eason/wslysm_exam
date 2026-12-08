@@ -139,6 +139,8 @@ export function ExamClient({ examId }: { examId: number }) {
   const [showGrid, setShowGrid] = useState(false);
   const [showSubmit, setShowSubmit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [deadlineLocked, setDeadlineLocked] = useState(false);
+  const [submitStatusText, setSubmitStatusText] = useState("正在提交...");
   const [terminalState, setTerminalState] = useState<TerminalState | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -148,11 +150,13 @@ export function ExamClient({ examId }: { examId: number }) {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const periodicRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jitterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoSubmitted = useRef(false);
+  const deadlineLockedRef = useRef(false);
   const terminalRef = useRef(false);
-  const dirtyRef = useRef(false);
+  const dirtyQuestionIdsRef = useRef<Set<number>>(new Set());
   const lastSavedAtRef = useRef(0);
-  const doSubmitRef = useRef<() => Promise<void>>(async () => {});
+  const doSubmitRef = useRef<(statusText?: string) => Promise<void>>(async () => {});
 
   const stopTimers = useCallback(() => {
     if (timerRef.current) {
@@ -167,7 +171,13 @@ export function ExamClient({ examId }: { examId: number }) {
       clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
+    if (jitterTimerRef.current) {
+      clearTimeout(jitterTimerRef.current);
+      jitterTimerRef.current = null;
+    }
   }, []);
+
+  useEffect(() => () => stopTimers(), [stopTimers]);
 
   // ── Load exam ──────────────────────────────────────────────────────────────
 
@@ -211,14 +221,14 @@ export function ExamClient({ examId }: { examId: number }) {
           }
         }
         const local = readLocalDraft(d.attemptId);
-        let hasLocalOverride = false;
+        const restoredDirtyIds = new Set<number>();
         if (local) {
           for (const question of d.questions) {
             if (isAnswered(question, local)) {
               const localVal = local[question.id];
               if (JSON.stringify(localVal) !== JSON.stringify(init[question.id])) {
                 init[question.id] = localVal;
-                hasLocalOverride = true;
+                restoredDirtyIds.add(question.id);
               }
             }
           }
@@ -226,7 +236,10 @@ export function ExamClient({ examId }: { examId: number }) {
         setData(d);
         setAnswers(init);
         answersRef.current = init;
-        dirtyRef.current = hasLocalOverride;
+        dirtyQuestionIdsRef.current = restoredDirtyIds;
+        deadlineLockedRef.current = false;
+        setDeadlineLocked(false);
+        setSubmitStatusText("正在提交...");
         lastSavedAtRef.current = Date.now();
         elapsedRef.current = d.elapsedSec;
         setElapsed(d.elapsedSec);
@@ -247,7 +260,10 @@ export function ExamClient({ examId }: { examId: number }) {
   function retryLoad() {
     terminalRef.current = false;
     autoSubmitted.current = false;
-    dirtyRef.current = false;
+    deadlineLockedRef.current = false;
+    dirtyQuestionIdsRef.current.clear();
+    setDeadlineLocked(false);
+    setSubmitStatusText("正在提交...");
     setTerminalState(null);
     setLoading(true);
     setError(null);
@@ -257,50 +273,61 @@ export function ExamClient({ examId }: { examId: number }) {
 
   // ── Submit logic ───────────────────────────────────────────────────────────
 
-  const doSubmit = useCallback(async () => {
+  const doSubmit = useCallback(async (statusText = "正在提交...") => {
     if (!data || !attemptIdRef.current || terminalRef.current) return;
+    const currentAttemptId = attemptIdRef.current;
+    setSubmitStatusText(statusText);
     setSubmitting(true);
     setShowSubmit(false);
+    setShowGrid(false);
     stopTimers();
 
     const payload = data.questions.map((q) => ({
       examQuestionId: q.id,
       chosen: answersRef.current[q.id] ?? null,
     }));
-    try {
-      const r = await fetch(
-        `/api/student/attempts/${attemptIdRef.current}/submit`,
-        {
+    const bodyStr = JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current });
+    const retryDelays = [1500, 3000];
+
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+      if (attempt > 0) {
+        setSubmitStatusText(`网络波动，正在第 ${attempt} 次重试交卷…`);
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt - 1]));
+      }
+      try {
+        const r = await fetch(`/api/student/attempts/${currentAttemptId}/submit`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
-        },
-      );
-      const parsed = await readJsonOrDetectHtml(r);
-      if (parsed.kind === "html") {
-        writeLocalDraft(attemptIdRef.current, answersRef.current);
-        setErrorNeedsReload(true);
-        setError("安全验证已过期，作答内容已暂存在本机，请刷新页面后重新交卷");
-        setSubmitting(false);
-        return;
-      }
-      if (parsed.kind === "invalid") {
-        setError("提交响应异常，请重试");
-        setSubmitting(false);
-        return;
-      }
-      const json = parsed.data as {
-        ok?: boolean;
-        error?: { message?: string; details?: { reason?: string } };
-      };
-      if (json.ok) {
-        clearLocalDraft(attemptIdRef.current);
-        router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
-      } else {
+          body: bodyStr,
+        });
+        const parsed = await readJsonOrDetectHtml(r);
+        if (parsed.kind === "html") {
+          writeLocalDraft(currentAttemptId, answersRef.current);
+          setErrorNeedsReload(true);
+          setError("安全验证已过期，作答内容已暂存在本机，请刷新页面后重新交卷");
+          setSubmitting(false);
+          return;
+        }
+        if (parsed.kind === "invalid") {
+          if (r.status >= 500 && attempt < retryDelays.length) continue;
+          writeLocalDraft(currentAttemptId, answersRef.current);
+          setError("提交响应异常，请重试");
+          setSubmitting(false);
+          return;
+        }
+        const json = parsed.data as {
+          ok?: boolean;
+          error?: { message?: string; details?: { reason?: string } };
+        };
+        if (json.ok) {
+          clearLocalDraft(currentAttemptId);
+          router.push(`/student/exams/${examId}/result?attemptId=${currentAttemptId}`);
+          return;
+        }
         const reason = json.error?.details?.reason;
         if (reason === "ATTEMPT_ALREADY_SUBMITTED") {
-          clearLocalDraft(attemptIdRef.current);
-          router.push(`/student/exams/${examId}/result?attemptId=${attemptIdRef.current}`);
+          clearLocalDraft(currentAttemptId);
+          router.push(`/student/exams/${examId}/result?attemptId=${currentAttemptId}`);
           return;
         }
         if (reason === "EXAM_CLOSED" || reason === "EXAM_DELETED") {
@@ -312,12 +339,20 @@ export function ExamClient({ examId }: { examId: number }) {
           setSubmitting(false);
           return;
         }
+        if (r.status >= 500 && attempt < retryDelays.length) {
+          continue;
+        }
         setError(json.error?.message ?? "提交失败，请重试");
         setSubmitting(false);
+        return;
+      } catch {
+        if (attempt >= retryDelays.length) {
+          writeLocalDraft(currentAttemptId, answersRef.current);
+          setError("网络波动，自动重试失败，作答内容已暂存本机，请点击重试");
+          setSubmitting(false);
+          return;
+        }
       }
-    } catch {
-      setError("网络错误，请重试");
-      setSubmitting(false);
     }
   }, [data, examId, router, stopTimers]);
 
@@ -328,45 +363,93 @@ export function ExamClient({ examId }: { examId: number }) {
   useEffect(() => {
     if (!data || terminalState) return;
     const deadlineMs = data.deadline ? new Date(data.deadline).getTime() : null;
-    const isOverTimeOrDeadline = () =>
-      (data.timeLimitSec !== null && elapsedRef.current >= data.timeLimitSec) ||
-      (deadlineMs !== null && Date.now() >= deadlineMs);
+    const isDeadlineExpired = () => deadlineMs !== null && Date.now() >= deadlineMs;
+    const isTimeLimitExpired = () =>
+      data.timeLimitSec !== null && elapsedRef.current >= data.timeLimitSec;
+    const isOverTimeOrDeadline = () => isTimeLimitExpired() || isDeadlineExpired();
+
+    const triggerAutoSubmit = (immediate: boolean) => {
+      if (autoSubmitted.current) return;
+      autoSubmitted.current = true;
+      deadlineLockedRef.current = true;
+      setDeadlineLocked(true);
+      setShowSubmit(false);
+      setShowGrid(false);
+      if (attemptIdRef.current) {
+        writeLocalDraft(attemptIdRef.current, answersRef.current);
+      }
+      stopTimers();
+
+      const byDeadline = isDeadlineExpired();
+      const jitterMs = immediate
+        ? 0
+        : byDeadline
+          ? Math.floor(Math.random() * 12_000)
+          : Math.floor(Math.random() * 4_000);
+      const msg =
+        jitterMs > 0
+          ? "考试时间已到，正在排队自动交卷…"
+          : "考试时间已到，正在自动交卷…";
+      setSubmitStatusText(msg);
+
+      if (jitterMs === 0) {
+        void doSubmitRef.current(msg);
+      } else {
+        jitterTimerRef.current = setTimeout(() => {
+          jitterTimerRef.current = null;
+          void doSubmitRef.current(msg);
+        }, jitterMs);
+      }
+    };
 
     // Check if already expired on load
     if (isOverTimeOrDeadline()) {
-      if (!autoSubmitted.current) {
-        autoSubmitted.current = true;
-        void doSubmitRef.current();
-      }
+      triggerAutoSubmit(true);
       return;
     }
     timerRef.current = setInterval(() => {
       elapsedRef.current += 1;
       setElapsed(elapsedRef.current);
-      if (isOverTimeOrDeadline() && !autoSubmitted.current) {
-        autoSubmitted.current = true;
-        void doSubmitRef.current();
+      if (isOverTimeOrDeadline()) {
+        triggerAutoSubmit(false);
       }
     }, 1000);
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
-  }, [data, terminalState]);
+  }, [data, stopTimers, terminalState]);
 
   // ── Periodic save ──────────────────────────────────────────────────────────
 
   const saveDraft = useCallback(async (force = false) => {
-    if (!attemptIdRef.current || terminalRef.current || autoSubmitted.current) return;
-    if (!force && !dirtyRef.current && Date.now() - lastSavedAtRef.current < 60000) {
+    if (
+      !attemptIdRef.current ||
+      terminalRef.current ||
+      autoSubmitted.current ||
+      deadlineLockedRef.current
+    ) {
       return;
     }
-    const payload = Object.entries(answersRef.current)
-      .filter(([, v]) => v != null)
-      .map(([qId, chosen]) => ({ examQuestionId: Number(qId), chosen }));
+    const dirtyIds = Array.from(dirtyQuestionIdsRef.current);
+    if (!force && dirtyIds.length === 0 && Date.now() - lastSavedAtRef.current < 60000) {
+      return;
+    }
+    const sentSnapshot = new Map<number, unknown>();
+    for (const qId of dirtyIds) {
+      const val = answersRef.current[qId];
+      if (val !== undefined) {
+        sentSnapshot.set(qId, val);
+      }
+    }
+    const payload = Array.from(sentSnapshot.entries()).map(([examQuestionId, chosen]) => ({
+      examQuestionId,
+      chosen,
+    }));
     try {
       const res = await fetch(`/api/student/attempts/${attemptIdRef.current}/save`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: payload, elapsedSec: elapsedRef.current }),
       });
+      if (!res.ok) return;
       const parsed = await readJsonOrDetectHtml(res);
       if (parsed.kind !== "json") return;
       const json = parsed.data as {
@@ -374,7 +457,11 @@ export function ExamClient({ examId }: { examId: number }) {
         error?: { message?: string; details?: { reason?: string } };
       };
       if (json.ok) {
-        dirtyRef.current = false;
+        for (const [qId, sentVal] of sentSnapshot.entries()) {
+          if (answersRef.current[qId] === sentVal) {
+            dirtyQuestionIdsRef.current.delete(qId);
+          }
+        }
         lastSavedAtRef.current = Date.now();
         return;
       }
@@ -401,7 +488,7 @@ export function ExamClient({ examId }: { examId: number }) {
         });
       }
     } catch {
-      // 网络抖动时保留本地作答等待下次自动保存
+      // 网络抖动时保留 dirty 标记和本地作答等待下次自动保存
     }
   }, [stopTimers]);
 
@@ -417,10 +504,11 @@ export function ExamClient({ examId }: { examId: number }) {
 
   const setAnswer = useCallback(
     (questionId: number, chosen: unknown) => {
+      if (deadlineLockedRef.current || terminalRef.current || autoSubmitted.current) return;
       const next = { ...answersRef.current, [questionId]: chosen };
       answersRef.current = next;
       setAnswers(next);
-      dirtyRef.current = true;
+      dirtyQuestionIdsRef.current.add(questionId);
       if (attemptIdRef.current) {
         writeLocalDraft(attemptIdRef.current, next);
       }
@@ -516,7 +604,7 @@ export function ExamClient({ examId }: { examId: number }) {
             </h1>
             <button
               onClick={() => setShowSubmit(true)}
-              disabled={submitting}
+              disabled={submitting || deadlineLocked}
               className="ml-auto rounded-full px-3.5 py-1.5 text-[15px] font-semibold text-primary transition-all hover:bg-primary/10 active:scale-95 disabled:opacity-40"
             >
               交卷
@@ -581,6 +669,7 @@ export function ExamClient({ examId }: { examId: number }) {
               <FillBlankRenderer
                 q={q}
                 chosen={answers[q.id] as string[] | undefined}
+                disabled={deadlineLocked || submitting}
                 onChange={(v) => setAnswer(q.id, v)}
               />
             ) : (
@@ -594,6 +683,7 @@ export function ExamClient({ examId }: { examId: number }) {
               <SingleChoiceOpts
                 options={q.options}
                 chosen={answers[q.id] as string[] | undefined}
+                disabled={deadlineLocked || submitting}
                 onChange={(v) => setAnswer(q.id, v)}
               />
             )}
@@ -601,12 +691,14 @@ export function ExamClient({ examId }: { examId: number }) {
               <MultipleChoiceOpts
                 options={q.options}
                 chosen={answers[q.id] as string[] | undefined}
+                disabled={deadlineLocked || submitting}
                 onChange={(v) => setAnswer(q.id, v)}
               />
             )}
             {q.type === "TRUE_FALSE" && (
               <TrueFalseOpts
                 chosen={answers[q.id] as string[] | undefined}
+                disabled={deadlineLocked || submitting}
                 onChange={(v) => setAnswer(q.id, v)}
               />
             )}
@@ -679,7 +771,7 @@ export function ExamClient({ examId }: { examId: number }) {
             ) : (
               <button
                 onClick={() => setShowSubmit(true)}
-                disabled={submitting}
+                disabled={submitting || deadlineLocked}
                 className="flex h-13 items-center gap-1.5 rounded-full px-6 text-[14px] font-semibold text-white transition-all active:scale-95 disabled:opacity-60"
                 style={{
                   background: "#34c759",
@@ -711,20 +803,20 @@ export function ExamClient({ examId }: { examId: number }) {
         <SubmitSheet
           unanswered={unansweredCount}
           flaggedCount={flagged.size}
-          onConfirm={doSubmit}
+          onConfirm={() => void doSubmit()}
           onCancel={() => setShowSubmit(false)}
           submitting={submitting}
         />
       )}
 
-      {/* ── Submitting Overlay ───────────────────────────────────────────── */}
-      {submitting && (
+      {/* ── Submitting / Auto-Submit Queue Overlay ───────────────────────── */}
+      {(submitting || deadlineLocked) && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center"
-          style={{ background: "rgba(241,243,254,0.8)", backdropFilter: "blur(12px)" }}
+          style={{ background: "rgba(241,243,254,0.85)", backdropFilter: "blur(12px)" }}
         >
-          <div className="flex flex-col items-center gap-3">
+          <div className="flex flex-col items-center gap-3 px-6 text-center">
             <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary/20 border-t-primary" />
-            <p className="text-[15px] text-secondary">正在提交...</p>
+            <p className="text-[15px] font-medium text-secondary">{submitStatusText}</p>
           </div>
         </div>
       )}
@@ -862,10 +954,12 @@ function TypeBadge({ type }: { type: QType }) {
 function SingleChoiceOpts({
   options,
   chosen,
+  disabled = false,
   onChange,
 }: {
   options: { key: string; text: string }[];
   chosen: string[] | undefined;
+  disabled?: boolean;
   onChange: (v: string[]) => void;
 }) {
   const sel = chosen?.[0] ?? null;
@@ -876,6 +970,7 @@ function SingleChoiceOpts({
         return (
           <button
             key={opt.key}
+            disabled={disabled}
             onClick={() => onChange([opt.key])}
             className="flex items-start gap-3.5 rounded-2xl p-4 text-left transition-all duration-200 active:scale-[0.98]"
             style={{
@@ -908,10 +1003,12 @@ function SingleChoiceOpts({
 function MultipleChoiceOpts({
   options,
   chosen,
+  disabled = false,
   onChange,
 }: {
   options: { key: string; text: string }[];
   chosen: string[] | undefined;
+  disabled?: boolean;
   onChange: (v: string[] | null) => void;
 }) {
   const sel = new Set(chosen ?? []);
@@ -930,6 +1027,7 @@ function MultipleChoiceOpts({
         return (
           <button
             key={opt.key}
+            disabled={disabled}
             onClick={() => toggle(opt.key)}
             className="flex items-start gap-3.5 rounded-2xl p-4 text-left transition-all duration-200 active:scale-[0.98]"
             style={{
@@ -961,9 +1059,11 @@ function MultipleChoiceOpts({
 
 function TrueFalseOpts({
   chosen,
+  disabled = false,
   onChange,
 }: {
   chosen: string[] | undefined;
+  disabled?: boolean;
   onChange: (v: string[]) => void;
 }) {
   const sel = chosen?.[0] ?? null;
@@ -979,6 +1079,7 @@ function TrueFalseOpts({
         return (
           <button
             key={opt.key}
+            disabled={disabled}
             onClick={() => onChange([opt.key])}
             className="flex flex-1 flex-col items-center gap-2.5 rounded-3xl py-6 transition-all duration-200 active:scale-[0.97]"
             style={{
@@ -1011,10 +1112,12 @@ function TrueFalseOpts({
 function FillBlankRenderer({
   q,
   chosen,
+  disabled = false,
   onChange,
 }: {
   q: ExamQuestion;
   chosen: string[] | undefined;
+  disabled?: boolean;
   onChange: (v: string[]) => void;
 }) {
   const parts = q.stem.split(BLANK_RE);
@@ -1036,6 +1139,7 @@ function FillBlankRenderer({
           {i < blankCount && (
             <input
               type="text"
+              disabled={disabled}
               value={vals[i] ?? ""}
               onChange={(e) => update(i, e.target.value)}
               placeholder={`第${i + 1}空`}

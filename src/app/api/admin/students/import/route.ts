@@ -1,6 +1,6 @@
 // 超管：学生批量导入确认（PRD §13，复用学生导入管线）；重新解析同一文件并重跑分析，再批量写库
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
@@ -41,7 +41,7 @@ export async function POST(req: NextRequest) {
     return ok({ createdStudents: 0, enrolled: 0, skipped: analysis.skipped.length, message: "没有可导入的学生" });
   }
 
-  const passwordHash = await bcrypt.hash(DEFAULT_STUDENT_PASSWORD, 10);
+  const passwordHash = await hashPassword(DEFAULT_STUDENT_PASSWORD, 10);
 
   const result = await prisma.$transaction(async (tx) => {
     let createdStudents = 0;

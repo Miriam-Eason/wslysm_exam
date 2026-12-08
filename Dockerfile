@@ -48,7 +48,8 @@ RUN npx prisma generate
 FROM base AS runner
 ENV NODE_ENV=production \
     PORT=3000 \
-    HOSTNAME=0.0.0.0
+    HOSTNAME=0.0.0.0 \
+    UV_THREADPOOL_SIZE=8
 
 # 非 root 用户运行
 RUN groupadd --system --gid 1001 nodejs \
@@ -58,8 +59,9 @@ RUN groupadd --system --gid 1001 nodejs \
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public ./public
-# 补齐 Prisma 运行期引擎（standalone 追踪偶有遗漏），保证服务端查询可用
+# 补齐 Prisma 运行期引擎与原生 bcrypt 二进制（standalone 追踪偶有遗漏），保证服务端查询与多核登录校验可用
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules/@node-rs ./node_modules/@node-rs
 # 启动脚本：按 MYSQL_* 自动拼装 DATABASE_URL 后再启动服务
 COPY --chown=nextjs:nodejs docker-app-entrypoint.sh ./docker-app-entrypoint.sh
 

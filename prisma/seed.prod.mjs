@@ -3,7 +3,7 @@
 //
 // 说明：使用纯 ESM + @prisma/client（standalone 已打包），无需 tsx，可直接 `node` 运行。
 import { PrismaClient } from "@prisma/client";
-import bcrypt from "bcryptjs";
+import { hash } from "@node-rs/bcrypt";
 
 const prisma = new PrismaClient();
 
@@ -30,7 +30,7 @@ async function main() {
     return;
   }
 
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await hash(password, { cost: 12 });
   await prisma.teacher.create({
     data: { username, name, passwordHash, isAdmin: true },
   });

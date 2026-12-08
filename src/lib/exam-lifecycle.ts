@@ -1,9 +1,9 @@
 // 考试/练习运行生命周期判断与服务端统一交卷判分事务逻辑
-import { Prisma, type QuestionType } from "@prisma/client";
+import { Prisma, type PrismaClient, type QuestionType } from "@prisma/client";
 import { gradeQuestion } from "@/lib/grading";
 
-/** 仅用于学生端到达截止时间自动交卷时的时钟偏移宽限（手动结束零宽限） */
-export const DEADLINE_SUBMIT_GRACE_MS = 15_000;
+/** 仅用于学生端到达截止时间自动交卷时的时钟偏移与错峰宽限（手动结束零宽限） */
+export const DEADLINE_SUBMIT_GRACE_MS = 60_000;
 
 export function isExamClosed(
   exam: { closedAt: Date | null; deadline: Date | null },
@@ -109,33 +109,54 @@ export async function gradeAndSubmitAttemptInTx(
     });
   }
 
-  for (const g of graded) {
-    if (!g.isCorrect && g.chosen !== null) {
-      await tx.wrongQuestion.upsert({
-        where: {
-          studentId_examQuestionId: {
-            studentId: params.studentId,
-            examQuestionId: g.examQuestionId,
-          },
-        },
-        create: {
-          studentId: params.studentId,
-          examQuestionId: g.examQuestionId,
-          redoCount: 0,
-          lastResult: false,
-        },
-        update: {
-          lastResult: false,
-          updatedAt: params.submittedAt,
-        },
-      });
-    } else if (g.isCorrect) {
+  const wrongQIds = graded
+    .filter((g) => !g.isCorrect && g.chosen !== null)
+    .map((g) => g.examQuestionId);
+  const correctQIds = graded
+    .filter((g) => g.isCorrect)
+    .map((g) => g.examQuestionId);
+
+  if (correctQIds.length > 0) {
+    await tx.wrongQuestion.updateMany({
+      where: {
+        studentId: params.studentId,
+        examQuestionId: { in: correctQIds },
+      },
+      data: { lastResult: true, updatedAt: params.submittedAt },
+    });
+  }
+
+  if (wrongQIds.length > 0) {
+    const existingWrong = await tx.wrongQuestion.findMany({
+      where: {
+        studentId: params.studentId,
+        examQuestionId: { in: wrongQIds },
+      },
+      select: { examQuestionId: true },
+    });
+    const existingWrongSet = new Set(existingWrong.map((w) => w.examQuestionId));
+    const existingWrongIds = wrongQIds.filter((id) => existingWrongSet.has(id));
+    const newWrongIds = wrongQIds.filter((id) => !existingWrongSet.has(id));
+
+    if (existingWrongIds.length > 0) {
       await tx.wrongQuestion.updateMany({
         where: {
           studentId: params.studentId,
-          examQuestionId: g.examQuestionId,
+          examQuestionId: { in: existingWrongIds },
         },
-        data: { lastResult: true, updatedAt: params.submittedAt },
+        data: { lastResult: false, updatedAt: params.submittedAt },
+      });
+    }
+
+    if (newWrongIds.length > 0) {
+      await tx.wrongQuestion.createMany({
+        data: newWrongIds.map((examQuestionId) => ({
+          studentId: params.studentId,
+          examQuestionId,
+          redoCount: 0,
+          lastResult: false,
+        })),
+        skipDuplicates: true,
       });
     }
   }
@@ -148,17 +169,26 @@ export async function gradeAndSubmitAttemptInTx(
   };
 }
 
-export async function collectInProgressAttemptsInTx(
-  tx: Prisma.TransactionClient,
+export type ExamCollectionDb = Pick<
+  PrismaClient,
+  "examQuestion" | "attempt" | "$transaction"
+>;
+
+/**
+ * 分批独立事务强收进行中的作答，避免 500 人同场收卷塞进单事务触发超时回滚。
+ */
+export async function collectInProgressAttempts(
+  db: ExamCollectionDb,
   examId: number,
   now: Date,
-): Promise<{ collectedCount: number }> {
+  options?: { concurrency?: number },
+): Promise<{ collectedCount: number; failedCount: number }> {
   const [examQuestions, attempts] = await Promise.all([
-    tx.examQuestion.findMany({
+    db.examQuestion.findMany({
       where: { examId },
       select: { id: true, type: true, answer: true, score: true },
     }),
-    tx.attempt.findMany({
+    db.attempt.findMany({
       where: {
         examId,
         status: "IN_PROGRESS",
@@ -169,30 +199,51 @@ export async function collectInProgressAttemptsInTx(
         studentId: true,
         elapsedSec: true,
         answerItems: {
+          orderBy: { id: "asc" },
           select: { examQuestionId: true, chosen: true },
         },
       },
     }),
   ]);
 
+  if (attempts.length === 0) {
+    return { collectedCount: 0, failedCount: 0 };
+  }
+
+  const concurrency = Math.max(1, options?.concurrency ?? 5);
+  let cursor = 0;
   let collectedCount = 0;
-  for (const attempt of attempts) {
-    const answersMap = new Map<number, unknown>();
-    for (const item of attempt.answerItems) {
-      answersMap.set(item.examQuestionId, item.chosen);
-    }
-    const res = await gradeAndSubmitAttemptInTx(tx, {
-      attemptId: attempt.id,
-      studentId: attempt.studentId,
-      examQuestions,
-      answersMap,
-      elapsedSec: attempt.elapsedSec,
-      submittedAt: now,
-    });
-    if (res.submitted) {
-      collectedCount += 1;
+  let failedCount = 0;
+
+  async function worker() {
+    while (cursor < attempts.length) {
+      const attempt = attempts[cursor++];
+      const answersMap = new Map<number, unknown>();
+      for (const item of attempt.answerItems) {
+        answersMap.set(item.examQuestionId, item.chosen);
+      }
+      try {
+        const res = await db.$transaction((tx) =>
+          gradeAndSubmitAttemptInTx(tx, {
+            attemptId: attempt.id,
+            studentId: attempt.studentId,
+            examQuestions,
+            answersMap,
+            elapsedSec: attempt.elapsedSec,
+            submittedAt: now,
+          }),
+        );
+        if (res.submitted) {
+          collectedCount += 1;
+        }
+      } catch {
+        failedCount += 1;
+      }
     }
   }
 
-  return { collectedCount };
+  const workerCount = Math.min(concurrency, attempts.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  return { collectedCount, failedCount };
 }

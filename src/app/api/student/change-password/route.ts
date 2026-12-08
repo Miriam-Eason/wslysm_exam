@@ -1,6 +1,6 @@
 // POST /api/student/change-password — 学生自助修改密码（校验原密码后更新）
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword, verifyPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
@@ -22,10 +22,10 @@ export async function POST(req: NextRequest) {
   });
   if (!student) return fail("NOT_FOUND", "学生不存在");
 
-  const matches = await bcrypt.compare(parsed.data.oldPassword, student.passwordHash);
+  const matches = await verifyPassword(parsed.data.oldPassword, student.passwordHash);
   if (!matches) return fail("VALIDATION", "原密码不正确");
 
-  const passwordHash = await bcrypt.hash(parsed.data.newPassword, 10);
+  const passwordHash = await hashPassword(parsed.data.newPassword, 10);
   await prisma.student.update({
     where: { id: g.userId },
     data: { passwordHash, mustResetPwd: false },

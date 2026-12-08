@@ -2,7 +2,7 @@
 // 真正访问数据库的 Credentials Provider。route handler 与服务端 auth() 由此导出。
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
-import bcrypt from "bcryptjs";
+import { verifyPassword } from "@/lib/password";
 
 import { authConfig } from "@/auth.config";
 import { prisma } from "@/lib/prisma";
@@ -30,7 +30,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             where: { studentNo: identifier, deletedAt: null },
           });
           if (!student) return null;
-          const ok = await bcrypt.compare(password, student.passwordHash);
+          const ok = await verifyPassword(password, student.passwordHash);
           if (!ok) return null;
           return { id: String(student.id), name: student.name, role: "student", isAdmin: false };
         }
@@ -42,7 +42,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!teacher) return null;
         // 超管门户要求 isAdmin=true；普通教师即便密码正确也不得从 admin 登录
         if (role === "admin" && !teacher.isAdmin) return null;
-        const ok = await bcrypt.compare(password, teacher.passwordHash);
+        const ok = await verifyPassword(password, teacher.passwordHash);
         if (!ok) return null;
         // role 取自登录门户（teacher / admin），并透传 isAdmin 供侧栏双身份切换
         return {

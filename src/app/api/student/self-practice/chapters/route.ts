@@ -1,5 +1,6 @@
 // GET /api/student/self-practice/chapters — 学生自主刷题章节分布与范围统计（按课程聚合，不暴露题库）
 import type { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
@@ -45,24 +46,32 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  const [questions, progressRows, courseChapters] = await Promise.all([
-    prisma.question.findMany({
-      where: { bankId: { in: targetBankIds } },
-      select: { id: true, chapterId: true, unit: true },
-    }),
-    prisma.studentQuestionProgress.findMany({
-      where: {
-        studentId,
-        question: { bankId: { in: targetBankIds } },
-      },
-      select: {
-        questionId: true,
-        attemptCount: true,
-        lastResult: true,
-        isMastered: true,
-        isFlagged: true,
-      },
-    }),
+  type ChapterAggRow = {
+    chapterId: number | bigint | null;
+    unit: string | null;
+    totalCount: number | bigint;
+    masteredCount: number | bigint | null;
+    wrongCount: number | bigint | null;
+    unseenCount: number | bigint | null;
+    flaggedCount: number | bigint | null;
+  };
+
+  const [aggRows, courseChapters] = await Promise.all([
+    prisma.$queryRaw<ChapterAggRow[]>`
+      SELECT
+        q.chapterId AS chapterId,
+        q.unit AS unit,
+        COUNT(*) AS totalCount,
+        SUM(CASE WHEN p.isMastered = 1 THEN 1 ELSE 0 END) AS masteredCount,
+        SUM(CASE WHEN p.lastResult = 0 THEN 1 ELSE 0 END) AS wrongCount,
+        SUM(CASE WHEN p.id IS NULL OR p.attemptCount = 0 THEN 1 ELSE 0 END) AS unseenCount,
+        SUM(CASE WHEN p.isFlagged = 1 THEN 1 ELSE 0 END) AS flaggedCount
+      FROM Question q
+      LEFT JOIN StudentQuestionProgress p
+        ON p.questionId = q.id AND p.studentId = ${studentId}
+      WHERE q.bankId IN (${Prisma.join(targetBankIds)})
+      GROUP BY q.chapterId, q.unit
+    `,
     parsedSubject.subjectId !== null
       ? prisma.courseChapter.findMany({
           where: { subjectId: parsedSubject.subjectId },
@@ -80,8 +89,6 @@ export async function GET(req: NextRequest) {
     courseChapterById.set(ch.id, { id: ch.id, name: ch.name, orderIdx: idx });
   });
 
-  const progressByQ = new Map(progressRows.map((p) => [p.questionId, p]));
-
   type ChapterBucket = {
     unitKey: string;
     chapterId: number | null;
@@ -97,30 +104,29 @@ export async function GET(req: NextRequest) {
   };
 
   const chapterMap = new Map<string, ChapterBucket>();
+  let totalQuestions = 0;
   let masteredCount = 0;
   let wrongCount = 0;
   let unseenCount = 0;
   let flaggedCount = 0;
   let matchedTotal = 0;
 
-  for (const q of questions) {
-    const prog = progressByQ.get(q.id);
-    const isUnseen = !prog || prog.attemptCount === 0;
-    const isMastered = Boolean(prog?.isMastered);
-    const isWrong = prog?.lastResult === false;
-    const isFlagged = Boolean(prog?.isFlagged);
+  for (const row of aggRows) {
+    const qChapterId = row.chapterId !== null ? Number(row.chapterId) : null;
+    const rowTotal = Number(row.totalCount ?? 0);
+    const rowMastered = Number(row.masteredCount ?? 0);
+    const rowWrong = Number(row.wrongCount ?? 0);
+    const rowUnseen = Number(row.unseenCount ?? 0);
+    const rowFlagged = Number(row.flaggedCount ?? 0);
+    const rowMatched =
+      range === "all" ? rowTotal : range === "unseen" ? rowUnseen : rowWrong;
 
-    if (isMastered) masteredCount += 1;
-    if (isWrong) wrongCount += 1;
-    if (isUnseen) unseenCount += 1;
-    if (isFlagged) flaggedCount += 1;
-
-    const matchesRange =
-      range === "all" ||
-      (range === "unseen" && isUnseen) ||
-      (range === "wrong" && isWrong);
-
-    if (matchesRange) matchedTotal += 1;
+    totalQuestions += rowTotal;
+    masteredCount += rowMastered;
+    wrongCount += rowWrong;
+    unseenCount += rowUnseen;
+    flaggedCount += rowFlagged;
+    matchedTotal += rowMatched;
 
     let unitKey: string;
     let chapterId: number | null = null;
@@ -129,7 +135,7 @@ export async function GET(req: NextRequest) {
     let orderIdx = 0;
 
     const courseCh =
-      q.chapterId !== null ? courseChapterById.get(q.chapterId) : undefined;
+      qChapterId !== null ? courseChapterById.get(qChapterId) : undefined;
     if (courseCh) {
       unitKey = `ch:${courseCh.id}`;
       chapterId = courseCh.id;
@@ -137,7 +143,7 @@ export async function GET(req: NextRequest) {
       tier = 0;
       orderIdx = courseCh.orderIdx;
     } else {
-      const normUnit = normalizeChapterName(q.unit);
+      const normUnit = normalizeChapterName(row.unit);
       if (normUnit) {
         unitKey = `unit:${normUnit}`;
         label = normUnit;
@@ -167,12 +173,12 @@ export async function GET(req: NextRequest) {
       chapterMap.set(unitKey, bucket);
     }
 
-    bucket.total += 1;
-    if (matchesRange) bucket.matched += 1;
-    if (isMastered) bucket.mastered += 1;
-    if (isWrong) bucket.wrong += 1;
-    if (isUnseen) bucket.unseen += 1;
-    if (isFlagged) bucket.flagged += 1;
+    bucket.total += rowTotal;
+    bucket.matched += rowMatched;
+    bucket.mastered += rowMastered;
+    bucket.wrong += rowWrong;
+    bucket.unseen += rowUnseen;
+    bucket.flagged += rowFlagged;
   }
 
   const chapters = Array.from(chapterMap.values())
@@ -196,7 +202,7 @@ export async function GET(req: NextRequest) {
 
   return ok({
     range,
-    totalQuestions: questions.length,
+    totalQuestions,
     masteredCount,
     wrongCount,
     unseenCount,

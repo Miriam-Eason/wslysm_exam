@@ -1,6 +1,6 @@
 // 超管：学生账号列表 / 新建 / 批量删除（PRD §13）
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ok, fail, parsePagination } from "@/lib/api";
@@ -73,7 +73,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const passwordHash = await bcrypt.hash(DEFAULT_STUDENT_PASSWORD, 10);
+    const passwordHash = await hashPassword(DEFAULT_STUDENT_PASSWORD, 10);
     const created = await prisma.student.create({
       data: {
         studentNo: parsed.data.studentNo,

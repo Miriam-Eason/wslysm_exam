@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
 import { closeExamSchema } from "@/lib/validations/exam";
-import { collectInProgressAttemptsInTx } from "@/lib/exam-lifecycle";
+import { collectInProgressAttempts } from "@/lib/exam-lifecycle";
 
 export async function POST(
   req: NextRequest,
@@ -31,40 +31,32 @@ export async function POST(
   }
 
   const now = new Date();
-  const result = await prisma.$transaction(async (tx) => {
-    const effectiveClosedAt = exam.closedAt ?? now;
-    if (exam.closedAt === null) {
-      await tx.exam.update({
-        where: { id: examId },
-        data: { closedAt: effectiveClosedAt },
-      });
-    }
-
-    let collectedCount = 0;
-    if (parsed.data.collectInProgress) {
-      const collected = await collectInProgressAttemptsInTx(tx, examId, now);
-      collectedCount = collected.collectedCount;
-    }
-
-    const remainingCount = await tx.attempt.count({
-      where: {
-        examId,
-        status: "IN_PROGRESS",
-        student: { deletedAt: null },
-      },
+  const effectiveClosedAt = exam.closedAt ?? now;
+  if (exam.closedAt === null) {
+    await prisma.exam.update({
+      where: { id: examId },
+      data: { closedAt: effectiveClosedAt },
     });
+  }
 
-    return {
-      effectiveClosedAt,
-      collectedCount,
-      remainingCount,
-    };
+  let collectedCount = 0;
+  if (parsed.data.collectInProgress) {
+    const collected = await collectInProgressAttempts(prisma, examId, now);
+    collectedCount = collected.collectedCount;
+  }
+
+  const remainingCount = await prisma.attempt.count({
+    where: {
+      examId,
+      status: "IN_PROGRESS",
+      student: { deletedAt: null },
+    },
   });
 
   return ok({
     id: examId,
-    closedAt: result.effectiveClosedAt.toISOString(),
-    collectedCount: result.collectedCount,
-    inProgressCount: result.remainingCount,
+    closedAt: effectiveClosedAt.toISOString(),
+    collectedCount,
+    inProgressCount: remainingCount,
   });
 }

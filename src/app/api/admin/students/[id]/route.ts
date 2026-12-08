@@ -1,6 +1,6 @@
 // 超管：学生账号编辑 / 重置密码 / 恢复（PRD §13）
 import type { NextRequest } from "next/server";
-import bcrypt from "bcryptjs";
+import { hashPassword } from "@/lib/password";
 import { prisma } from "@/lib/prisma";
 import { ok, fail } from "@/lib/api";
 import { requireApiRole } from "@/lib/auth-guard";
@@ -26,7 +26,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     name: parsed.data.name,
   };
   if (parsed.data.resetPassword) {
-    data.passwordHash = await bcrypt.hash(DEFAULT_STUDENT_PASSWORD, 10);
+    data.passwordHash = await hashPassword(DEFAULT_STUDENT_PASSWORD, 10);
     data.mustResetPwd = true;
   }
   if (parsed.data.restore) {

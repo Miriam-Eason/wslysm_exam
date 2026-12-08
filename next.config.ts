@@ -8,6 +8,7 @@ const nextConfig: NextConfig = {
     .filter(Boolean),
   // Docker 部署需要：产出独立运行包（详见技术路线文档 Dockerfile）
   output: "standalone",
+  serverExternalPackages: ["@node-rs/bcrypt"],
   // 固定 workspace 根目录，避免被用户主目录下游离的 package-lock.json 误判
   turbopack: {
     root: path.resolve(__dirname),

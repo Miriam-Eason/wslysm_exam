@@ -140,6 +140,9 @@ export function SubjectDetailClient({
   const [selectedChapter, setSelectedChapter] = useState<string>("all");
   const [sessionLoading, setSessionLoading] = useState(false);
   const [sessionQuestions, setSessionQuestions] = useState<PracticeQuestion[]>([]);
+  const [sessionTotal, setSessionTotal] = useState(0);
+  const [hasMoreQuestions, setHasMoreQuestions] = useState(false);
+  const [loadingMoreQuestions, setLoadingMoreQuestions] = useState(false);
   const [practiceIdx, setPracticeIdx] = useState(0);
   const [drafts, setDrafts] = useState<Record<number, string[]>>({});
   const [revealed, setRevealed] = useState<Record<number, RevealedResult>>({});
@@ -148,6 +151,8 @@ export function SubjectDetailClient({
   const [showGrid, setShowGrid] = useState(false);
   const activeAccumMsRef = useRef(0);
   const activeStartMsRef = useRef<number | null>(null);
+  const sessionEpochRef = useRef(0);
+  const loadingMoreRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -199,6 +204,9 @@ export function SubjectDetailClient({
 
   const startSession = useCallback(
     async (chapterKey: string) => {
+      const epoch = ++sessionEpochRef.current;
+      loadingMoreRef.current = false;
+      setLoadingMoreQuestions(false);
       setSessionLoading(true);
       setSelectedChapter(chapterKey);
       try {
@@ -206,9 +214,11 @@ export function SubjectDetailClient({
           subjectId: subjectKey,
           chapter: chapterKey,
           range: practiceRange,
+          limit: "60",
         });
         const res = await fetch(`/api/student/self-practice/questions?${params.toString()}`);
         const json = await res.json();
+        if (epoch !== sessionEpochRef.current) return;
         if (!res.ok || !json.ok) {
           toast.error(json.error?.message ?? "加载刷题题目失败");
           return;
@@ -218,19 +228,70 @@ export function SubjectDetailClient({
           toast.info("当前筛选条件下暂无符合的题目");
           return;
         }
+        const total = typeof json.data.total === "number" ? json.data.total : qs.length;
         setSessionQuestions(qs);
+        setSessionTotal(total);
+        setHasMoreQuestions(Boolean(json.data.hasMore));
         setPracticeIdx(0);
         setDrafts({});
         setRevealed({});
         setPracticeView("session");
       } catch {
-        toast.error("网络错误，无法开始刷题");
+        if (epoch === sessionEpochRef.current) {
+          toast.error("网络错误，无法开始刷题");
+        }
       } finally {
-        setSessionLoading(false);
+        if (epoch === sessionEpochRef.current) {
+          setSessionLoading(false);
+        }
       }
     },
     [subjectKey, practiceRange],
   );
+
+  const loadMoreQuestions = useCallback(async () => {
+    if (loadingMoreRef.current || !hasMoreQuestions) return false;
+    const lastQuestion = sessionQuestions[sessionQuestions.length - 1];
+    if (!lastQuestion) return false;
+
+    const epoch = sessionEpochRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMoreQuestions(true);
+    try {
+      const params = new URLSearchParams({
+        subjectId: subjectKey,
+        chapter: selectedChapter,
+        range: practiceRange,
+        limit: "60",
+        afterId: String(lastQuestion.id),
+      });
+      const res = await fetch(`/api/student/self-practice/questions?${params.toString()}`);
+      const json = await res.json();
+      if (epoch !== sessionEpochRef.current) return false;
+      if (!res.ok || !json.ok) {
+        toast.error(json.error?.message ?? "加载更多题目失败");
+        return false;
+      }
+      const nextQs = (json.data.questions ?? []) as PracticeQuestion[];
+      setSessionQuestions((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const uniqueNext = nextQs.filter((item) => !seen.has(item.id));
+        return uniqueNext.length > 0 ? [...prev, ...uniqueNext] : prev;
+      });
+      setHasMoreQuestions(Boolean(json.data.hasMore) && nextQs.length > 0);
+      return nextQs.length > 0;
+    } catch {
+      if (epoch === sessionEpochRef.current) {
+        toast.error("网络错误，加载更多题目失败");
+      }
+      return false;
+    } finally {
+      loadingMoreRef.current = false;
+      if (epoch === sessionEpochRef.current) {
+        setLoadingMoreQuestions(false);
+      }
+    }
+  }, [hasMoreQuestions, practiceRange, selectedChapter, sessionQuestions, subjectKey]);
 
   const filteredTodo = useMemo(() => {
     if (!subjectData) return [];
@@ -351,6 +412,29 @@ export function SubjectDetailClient({
   const inActiveSession =
     mainTab === "practice" && practiceView === "session" && currentQuestion !== null;
   const currentQuestionRevealed = Boolean(currentQuestion && revealed[currentQuestion.id]);
+  const displayTotal = Math.max(sessionTotal, sessionQuestions.length);
+
+  useEffect(() => {
+    if (
+      !inActiveSession ||
+      !hasMoreQuestions ||
+      loadingMoreQuestions ||
+      practiceIdx < sessionQuestions.length - 10
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadMoreQuestions();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    inActiveSession,
+    hasMoreQuestions,
+    loadingMoreQuestions,
+    practiceIdx,
+    sessionQuestions.length,
+    loadMoreQuestions,
+  ]);
 
   useEffect(() => {
     activeAccumMsRef.current = 0;
@@ -881,7 +965,7 @@ export function SubjectDetailClient({
                   ))}
                 </select>
                 <span className="flex-shrink-0 text-[12.5px] font-semibold tabular-nums text-primary">
-                  {practiceIdx + 1} / {sessionQuestions.length}
+                  {practiceIdx + 1} / {displayTotal}
                 </span>
               </div>
 
@@ -890,7 +974,7 @@ export function SubjectDetailClient({
                 <div
                   className="h-full rounded-full bg-primary transition-all"
                   style={{
-                    width: `${((practiceIdx + 1) / sessionQuestions.length) * 100}%`,
+                    width: `${((practiceIdx + 1) / displayTotal) * 100}%`,
                   }}
                 />
               </div>
@@ -902,7 +986,7 @@ export function SubjectDetailClient({
                 revealed={revealed[currentQuestion.id]}
                 submitting={submittingAnswer}
                 togglingFlag={togglingFlag}
-                isLast={practiceIdx === sessionQuestions.length - 1}
+                isLast={!hasMoreQuestions && practiceIdx === sessionQuestions.length - 1}
                 onChangeChosen={(val) => handleSetDraft(currentQuestion.id, val)}
                 onSubmit={() => handleSubmitPracticeAnswer(currentQuestion)}
                 onToggleFlag={() => handleToggleFlag(currentQuestion)}
@@ -932,7 +1016,7 @@ export function SubjectDetailClient({
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="text-[16px] font-semibold text-on-surface">
-                题卡（{practiceIdx + 1} / {sessionQuestions.length}）
+                题卡（{practiceIdx + 1} / {displayTotal}）
               </h3>
               <button
                 type="button"
@@ -1001,6 +1085,18 @@ export function SubjectDetailClient({
                 已标记
               </span>
             </div>
+            {hasMoreQuestions && (
+              <button
+                type="button"
+                disabled={loadingMoreQuestions}
+                onClick={() => void loadMoreQuestions()}
+                className="mt-3 w-full rounded-2xl bg-primary/10 py-2 text-[12.5px] font-semibold text-primary transition hover:bg-primary/15 disabled:opacity-50"
+              >
+                {loadingMoreQuestions
+                  ? "正在加载更多题目…"
+                  : `加载更多题目（已加载 ${sessionQuestions.length} / ${displayTotal}）`}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1031,20 +1127,31 @@ export function SubjectDetailClient({
             onClick={() => setShowGrid(true)}
             className="min-h-[44px] rounded-2xl bg-primary/10 px-4 py-2 text-[13.5px] font-semibold text-primary transition active:scale-95"
           >
-            题卡 {practiceIdx + 1}/{sessionQuestions.length}
+            题卡 {practiceIdx + 1}/{displayTotal}
           </button>
 
           <button
             type="button"
-            disabled={practiceIdx >= sessionQuestions.length - 1}
-            onClick={() =>
-              setPracticeIdx((i) =>
-                Math.min(sessionQuestions.length - 1, i + 1),
-              )
+            disabled={
+              loadingMoreQuestions ||
+              (practiceIdx >= sessionQuestions.length - 1 && !hasMoreQuestions)
             }
+            onClick={() => {
+              if (practiceIdx < sessionQuestions.length - 1) {
+                setPracticeIdx((i) => i + 1);
+              } else if (hasMoreQuestions) {
+                void loadMoreQuestions().then((loaded) => {
+                  if (loaded) {
+                    setPracticeIdx((i) => i + 1);
+                  }
+                });
+              }
+            }}
             className="min-h-[44px] rounded-2xl px-4 py-2 text-[13.5px] font-semibold text-on-surface transition hover:bg-black/5 disabled:opacity-35"
           >
-            下一题
+            {loadingMoreQuestions && practiceIdx >= sessionQuestions.length - 1
+              ? "加载中…"
+              : "下一题"}
           </button>
         </nav>
       ) : (
