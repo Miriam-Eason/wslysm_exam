@@ -104,62 +104,35 @@ export async function PATCH(
     });
   }
 
-  // 按 examQuestionId 去重（同一题多次改动以最后一条为准）
+  // 按 examQuestionId 去重并升序排列（同一题以最后一条为准，固定加锁顺序防并发死锁）
   const dedupedByQId = new Map<number, { examQuestionId: number; chosen: unknown }>();
   for (const item of normalizedAnswers) {
     dedupedByQId.set(item.examQuestionId, item);
   }
-  const uniqueAnswers = Array.from(dedupedByQId.values());
-
-  // 查出已有 AnswerItem（若历史存在并发重复行，保留 id 最大的最新行）
-  const targetQIds = uniqueAnswers.map((a) => a.examQuestionId);
-  const existing = targetQIds.length
-    ? await prisma.answerItem.findMany({
-        where: { attemptId, examQuestionId: { in: targetQIds } },
-        select: { id: true, examQuestionId: true },
-      })
-    : [];
-  const existingMap = new Map<number, number>();
-  for (const e of existing) {
-    const prev = existingMap.get(e.examQuestionId);
-    if (prev === undefined || e.id > prev) {
-      existingMap.set(e.examQuestionId, e.id);
-    }
-  }
-
-  const toCreate: Array<{
-    attemptId: number;
-    examQuestionId: number;
-    chosen: Prisma.InputJsonValue;
-    isCorrect: boolean;
-    scoreGot: number;
-  }> = [];
-  const toUpdate: Array<{ id: number; chosen: Prisma.InputJsonValue }> = [];
-
-  for (const a of uniqueAnswers) {
-    const chosenJson = (a.chosen ?? Prisma.JsonNull) as Prisma.InputJsonValue;
-    const existingId = existingMap.get(a.examQuestionId);
-    if (existingId !== undefined) {
-      toUpdate.push({ id: existingId, chosen: chosenJson });
-    } else {
-      toCreate.push({
-        attemptId,
-        examQuestionId: a.examQuestionId,
-        chosen: chosenJson,
-        isCorrect: false,
-        scoreGot: 0,
-      });
-    }
-  }
+  const uniqueAnswers = Array.from(dedupedByQId.values()).sort(
+    (a, b) => a.examQuestionId - b.examQuestionId,
+  );
 
   await prisma.$transaction(async (tx) => {
-    if (toCreate.length > 0) {
-      await tx.answerItem.createMany({ data: toCreate });
-    }
-    for (const item of toUpdate) {
-      await tx.answerItem.update({
-        where: { id: item.id },
-        data: { chosen: item.chosen },
+    for (const a of uniqueAnswers) {
+      const chosenJson = (a.chosen ?? Prisma.JsonNull) as Prisma.InputJsonValue;
+      await tx.answerItem.upsert({
+        where: {
+          attemptId_examQuestionId: {
+            attemptId,
+            examQuestionId: a.examQuestionId,
+          },
+        },
+        create: {
+          attemptId,
+          examQuestionId: a.examQuestionId,
+          chosen: chosenJson,
+          isCorrect: false,
+          scoreGot: 0,
+        },
+        update: {
+          chosen: chosenJson,
+        },
       });
     }
     await tx.attempt.update({

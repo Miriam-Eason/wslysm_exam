@@ -293,6 +293,7 @@ model Question {
   @@index([difficulty])
   @@index([importBatchId])
   @@index([chapterId])
+  @@index([bankId, chapterId])
 }
 
 // ===== 以下为二期预留，一期先建表避免后续迁移 =====
@@ -453,6 +454,8 @@ model ExamQuestion {
 
   answerItems    AnswerItem[]
   wrongQuestions WrongQuestion[]
+
+  @@index([examId, order])
 }
 
 model ExamClass {
@@ -485,6 +488,7 @@ model Attempt {
   answerItems AnswerItem[]
 
   @@unique([examId, studentId, attemptNo])
+  @@index([examId, status])
 }
 
 model AnswerItem {
@@ -497,6 +501,7 @@ model AnswerItem {
   isCorrect      Boolean      @default(false)
   scoreGot       Float        @default(0)
 
+  @@unique([attemptId, examQuestionId])
   @@index([examQuestionId])
 }
 
