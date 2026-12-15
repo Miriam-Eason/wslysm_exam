@@ -169,7 +169,7 @@ case $action in
     expected=$(<"$shared_dir/backups/pre-counts-$release_sha.txt")
     [[ $actual == "$expected" ]] || { echo "Business table row counts changed unexpectedly" >&2; exit 1; }
     sudo docker exec "$app_container" node -e \
-      "Promise.all(['/api/health','/teacher/login','/student/login'].map(p=>fetch('http://127.0.0.1:3000'+p).then(r=>r.ok))).then(v=>process.exit(v.every(Boolean)?0:1)).catch(()=>process.exit(1))"
+      "Promise.all([['/api/health',r=>r.ok],['/',r=>r.ok],['/?role=teacher',r=>r.ok],['/?role=student',r=>r.ok],['/teacher/login',r=>r.status===307&&(r.headers.get('location')||'').endsWith('/?role=teacher')],['/student/login',r=>r.status===307&&(r.headers.get('location')||'').endsWith('/?role=student')]].map(([p,check])=>fetch('http://127.0.0.1:3000'+p,{redirect:'manual'}).then(check))).then(v=>process.exit(v.every(Boolean)?0:1)).catch(()=>process.exit(1))"
     echo "Application and data checks passed"
     ;;
   maintenance-off)
