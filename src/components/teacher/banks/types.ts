@@ -3,6 +3,8 @@ import type { SharePreviewMember } from "@/components/teacher/shared/share-helpe
 export type SubjectOption = {
   id: number;
   name: string;
+  rawName?: string;
+  departmentName?: string | null;
   color: string;
   isOwnDepartment?: boolean;
 };
@@ -40,6 +42,7 @@ export type BankPayload = {
   savedBanks: BankSummary[];
   sharedBanks: BankSummary[];
   subjects: SubjectOption[];
+  formSubjects: SubjectOption[];
 };
 
 export type CourseChapterItem = {

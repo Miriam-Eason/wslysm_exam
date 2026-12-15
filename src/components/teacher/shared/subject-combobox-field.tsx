@@ -22,7 +22,7 @@ export function FieldLabelWithTooltip({ label, tip }: { label: string; tip: stri
 
 export function SubjectComboboxField({
   label = "所属科目",
-  tip = "输入关键词选择系部科目，或直接输入新名称自动创建归类。",
+  tip = "输入关键词选择常用科目，或直接输入新名称自动创建归类。",
   subjects,
   subjectId,
   subjectName,
@@ -53,10 +53,16 @@ export function SubjectComboboxField({
   }, []);
 
   const subjectQuery = subjectName.trim().toLowerCase();
-  const matchedSubjects = subjects.filter((s) =>
-    !subjectQuery ? true : s.name.toLowerCase().includes(subjectQuery),
+  const matchedSubjects = subjects.filter((s) => {
+    if (!subjectQuery) return true;
+    const raw = (s.rawName ?? s.name).toLowerCase();
+    return s.name.toLowerCase().includes(subjectQuery) || raw.includes(subjectQuery);
+  });
+  const exactSubjectMatch = subjects.some(
+    (s) =>
+      s.name.toLowerCase() === subjectQuery ||
+      (s.rawName ?? s.name).toLowerCase() === subjectQuery,
   );
-  const exactSubjectMatch = subjects.find((s) => s.name.toLowerCase() === subjectQuery);
 
   return (
     <div className={styles.fieldBlock} ref={wrapRef}>
@@ -68,8 +74,19 @@ export function SubjectComboboxField({
           onFocus={() => setMenuOpen(true)}
           onChange={(e) => {
             const val = e.target.value;
-            const found = subjects.find((s) => s.name.toLowerCase() === val.trim().toLowerCase());
-            onChange({ subjectId: found ? found.id : null, subjectName: val });
+            const q = val.trim().toLowerCase();
+            const exactDisplay = subjects.find((s) => s.name.toLowerCase() === q);
+            if (exactDisplay) {
+              onChange({ subjectId: exactDisplay.id, subjectName: val });
+            } else {
+              const rawMatches = subjects.filter(
+                (s) => (s.rawName ?? s.name).toLowerCase() === q,
+              );
+              onChange({
+                subjectId: rawMatches.length === 1 ? rawMatches[0].id : null,
+                subjectName: val,
+              });
+            }
             setMenuOpen(true);
           }}
           onKeyDown={(e) => {

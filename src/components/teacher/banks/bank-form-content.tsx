@@ -54,7 +54,22 @@ export function BankFormContent({
   onSaved,
 }: BankFormContentProps) {
   const practiceLabelId = useId();
-  const selectableSubjects = subjects.filter((s) => s.isOwnDepartment !== false);
+  const baseOwnSubjects = subjects.filter((s) => s.isOwnDepartment !== false);
+  const selectableSubjects =
+    editing?.subjectId &&
+    editing.canChangeSubject &&
+    !baseOwnSubjects.some((s) => s.id === editing.subjectId)
+      ? [
+          ...baseOwnSubjects,
+          {
+            id: editing.subjectId,
+            name: editing.subject ?? "",
+            rawName: editing.subject ?? "",
+            color: editing.subjectColor ?? "#007aff",
+            isOwnDepartment: true,
+          },
+        ]
+      : baseOwnSubjects;
   const subjectLocked = Boolean(editing && !editing.canChangeSubject);
 
   const initialSubject = editing

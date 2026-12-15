@@ -15,7 +15,7 @@
 ## 修改要求
 
 - 受保护业务接口调用 `requireApiRole`，失败立即返回；角色匹配后仍须检查共享可见性、题库/试卷/班级所有者或作答记录的资源归属。不能仅凭请求中的 ID 读写数据。
-- 班级权限使用 `loadClassForTeacher` 的 `teaches` / `isCreator`；题库与试卷使用 `getBankAccessRole` / `getPaperAccessRole` 区分归属者（`OWNER`，全部权限含删库/任免管理者/增删系部群组）、管理者（`MANAGER`，可编辑内容并增删个人使用者）、使用者（`VIEWER`，只读/收藏/组卷/复制）与系部群组（`DEPARTMENT`，整组只读/收藏/组卷/复制）；新建及复制题库/试卷默认私有（无共享记录），外系部管理者不可修改资源所属科目。
+- 班级权限使用 `loadClassForTeacher` 的 `teaches` / `isCreator`；题库与试卷使用 `getBankAccessRole` / `getPaperAccessRole` 区分归属者（`OWNER`，全部权限含删库/任免管理者/增删系部群组）、管理者（`MANAGER`，可编辑内容并增删个人使用者）、使用者（`VIEWER`，只读/收藏/组卷/复制）与系部群组（`DEPARTMENT`，整组只读/收藏/组卷/复制）；新建及复制题库/试卷默认私有（无共享记录），外系部管理者不可修改资源所属科目；题库所属科目限本系部，标准试卷（新建与归属者编辑）与考试允许复用教师有权访问的跨系部资源所属科目（由 `resolveOrCreateSubject` 开启 `allowAccessibleCrossDepartment` 校验）。
 - 课程章节接口（`/api/subjects/:id/chapters/*`）允许超管、同系部教师或关联题库 `MANAGER` 管理；题目写入、批量改单元、导入确认、题库换科目及科目合并均须保持 `CourseChapter` 与 `Question.chapterId`/`unit` 同步。
 - 业务 JSON 响应沿用 `ok` / `fail`；请求按对应 Zod schema 校验。Auth.js 回调、健康探针和 `.xlsx` 成绩单/模板下载保留各自协议，不机械包装成业务 JSON 或强加角色登录。
 - 作答题目来自 `ExamQuestion` 快照。开始/续答响应不含正确答案和解析；开启 `shuffleOptions` 时 `/attempt` 与 `/result` 下发重排后的顺序 `A/B/C/D` 选项（`/result` 同步还原本次题序与映射后的展示字母），`/save` 与 `/submit` 在服务端按 `attemptId` 反向还原为原题规范 `key` 后再落库判分；保存只写草稿，不接受客户端判分结果；提交在服务端判分；考试一旦存在作答记录后禁止修改 `shuffleQuestions` / `shuffleOptions`。

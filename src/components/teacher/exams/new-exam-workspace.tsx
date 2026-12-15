@@ -61,6 +61,7 @@ import type { ComposerBankOption } from "@/components/teacher/shared/types";
 import { useCrossBankComposer } from "@/components/teacher/shared/use-cross-bank-composer";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
 import { QUESTION_TYPE_LABELS } from "@/lib/question";
+import { deriveFilterSubjectsFromItems } from "@/lib/subject-display";
 const PaperPreviewOverlay = dynamic(
   () =>
     import("./paper-preview-overlay").then((mod) => mod.PaperPreviewOverlay),
@@ -115,8 +116,11 @@ export function NewExamWorkspace({
   // Step 0: 基本信息与作答规则
   const [name, setName] = useState(initialPaper ? `${initialPaper.name}（测验）` : "");
   const [type, setType] = useState<"PRACTICE" | "EXAM">("PRACTICE");
+  const initialPaperSubjectName = initialPaper?.subjectId
+    ? subjects.find((s) => s.id === initialPaper.subjectId)?.name ?? initialPaper.subject ?? ""
+    : initialPaper?.subject ?? "";
   const [subjectId, setSubjectId] = useState<number | null>(initialPaper?.subjectId ?? null);
-  const [subjectName, setSubjectName] = useState(initialPaper?.subject ?? "");
+  const [subjectName, setSubjectName] = useState(initialPaperSubjectName);
   const [deadlineDate, setDeadlineDate] = useState<Date | undefined>(undefined);
   const [deadlineTime, setDeadlineTime] = useState("23:59");
   const [todayBase, setTodayBase] = useState<Date | undefined>(undefined);
@@ -245,12 +249,15 @@ export function NewExamWorkspace({
     [selectedClasses],
   );
 
+  const paperFilterMeta = useMemo(() => deriveFilterSubjectsFromItems(papers), [papers]);
+
   function selectPaper(paper: WizardPaperOption) {
     setSelectedPaperId(paper.id);
     setStepErrors((prev) => ({ ...prev, 1: undefined }));
     if (subjectId === null && !subjectName.trim() && paper.subjectId !== null) {
+      const matched = subjects.find((s) => s.id === paper.subjectId);
       setSubjectId(paper.subjectId);
-      setSubjectName(paper.subject ?? "");
+      setSubjectName(matched?.name ?? paper.subject ?? "");
     }
   }
 
@@ -805,8 +812,13 @@ export function NewExamWorkspace({
                 onValueChange={setPaperSubjectFilter}
                 options={[
                   { value: "__ALL__", label: "全部科目" },
-                  ...subjects.map((s) => ({ value: String(s.id), label: s.name })),
-                  { value: "__NONE__", label: "未归类" },
+                  ...paperFilterMeta.subjects.map((s) => ({
+                    value: String(s.id),
+                    label: s.name,
+                  })),
+                  ...(paperFilterMeta.hasUncategorized || paperSubjectFilter === "__NONE__"
+                    ? [{ value: "__NONE__", label: "未归类" }]
+                    : []),
                 ]}
               />
             </div>

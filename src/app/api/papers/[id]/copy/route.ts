@@ -35,7 +35,7 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
         name: `${source.name}（副本）`.slice(0, 100),
         description: source.description,
         departmentId: teacher.departmentId,
-        subjectId: source.departmentId === teacher.departmentId ? source.subjectId : null,
+        subjectId: source.subjectId,
         createdBy: teacher.id,
         blueprint:
           source.blueprint !== null ? (source.blueprint as Prisma.InputJsonValue) : Prisma.DbNull,

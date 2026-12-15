@@ -14,6 +14,7 @@ import {
   resolveOrCreateSubject,
   subjectColorForName,
 } from "@/lib/teacher-access";
+import { formatSubjectOptions } from "@/lib/teacher-resources";
 
 export async function GET(req: NextRequest) {
   const g = await requireApiRole("teacher");
@@ -29,7 +30,8 @@ export async function GET(req: NextRequest) {
       ? { not: null }
       : null;
 
-  const [exams, teachingClasses, subjects] = await Promise.all([
+  const [teacher, exams, teachingClasses] = await Promise.all([
+    getTeacherContext(g.userId),
     prisma.exam.findMany({
       where: {
         createdBy: g.userId,
@@ -37,7 +39,16 @@ export async function GET(req: NextRequest) {
       },
       orderBy: { createdAt: "desc" },
       include: {
-        subjectRef: { select: { id: true, name: true, color: true } },
+        subjectRef: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            departmentId: true,
+            sortOrder: true,
+            department: { select: { name: true } },
+          },
+        },
         paper: { select: { id: true, name: true } },
         _count: { select: { examQuestions: true, attempts: true } },
         classes: { include: { class: { select: { id: true, name: true } } } },
@@ -48,17 +59,6 @@ export async function GET(req: NextRequest) {
       select: { class: { select: { id: true, name: true } } },
       orderBy: { class: { name: "asc" } },
     }),
-    prisma.teacher
-      .findUnique({ where: { id: g.userId }, select: { departmentId: true } })
-      .then((t) =>
-        t?.departmentId
-          ? prisma.subject.findMany({
-              where: { departmentId: t.departmentId },
-              orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-              select: { id: true, name: true, color: true },
-            })
-          : [],
-      ),
   ]);
 
   const examIds = exams.map((e) => e.id);
@@ -104,14 +104,21 @@ export async function GET(req: NextRequest) {
   });
 
   if (sp.get("withMeta") === "1") {
+    const usedSubjects = exams
+      .map((e) => e.subjectRef)
+      .filter((s): s is NonNullable<typeof s> => s !== null)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        color: s.color,
+        departmentId: s.departmentId,
+        departmentName: s.department.name,
+        sortOrder: s.sortOrder,
+      }));
     return ok({
       exams: items,
       classes: teachingClasses.map((tc) => tc.class),
-      subjects: subjects.map((s) => ({
-        id: s.id,
-        name: s.name,
-        color: s.color ?? subjectColorForName(s.name),
-      })),
+      subjects: formatSubjectOptions(usedSubjects, teacher?.departmentId ?? null, true),
     });
   }
 
@@ -168,6 +175,7 @@ export async function POST(req: NextRequest) {
         teacher.id,
         subjectId,
         subjectName,
+        { allowAccessibleCrossDepartment: true },
       );
       resolvedSubjectId = res.subjectId;
     } catch (e) {
@@ -175,7 +183,7 @@ export async function POST(req: NextRequest) {
         return fail("NOT_FOUND", "所选科目不存在");
       }
       if (e instanceof Error && e.message === "SUBJECT_WRONG_DEPARTMENT") {
-        return fail("FORBIDDEN", "不能使用其他系部的科目");
+        return fail("FORBIDDEN", "不能使用无访问权限的跨系部科目");
       }
       throw e;
     }

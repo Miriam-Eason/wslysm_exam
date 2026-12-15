@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
         select: {
           id: true,
           name: true,
+          subjectId: true,
           createdBy: true,
           departmentId: true,
           members: {
@@ -85,15 +86,39 @@ export async function POST(req: NextRequest) {
       teacher.id,
       subjectId,
       subjectName,
+      { allowAccessibleCrossDepartment: true },
     );
   } catch (e) {
     if (e instanceof Error && e.message === "SUBJECT_NOT_FOUND") {
       return fail("NOT_FOUND", "所选科目不存在");
     }
     if (e instanceof Error && e.message === "SUBJECT_WRONG_DEPARTMENT") {
-      return fail("FORBIDDEN", "不能使用其他系部的科目");
+      return fail("FORBIDDEN", "不能使用无访问权限的跨系部科目");
     }
     throw e;
+  }
+
+  let effectiveSubjectId = resolvedSubject.subjectId;
+  if (effectiveSubjectId === null) {
+    const seenBankIds = new Set<number>();
+    const counts = new Map<number, number>();
+    for (const item of questions) {
+      const bank = qById.get(item.questionId)!.bank;
+      if (seenBankIds.has(bank.id)) continue;
+      seenBankIds.add(bank.id);
+      if (bank.subjectId !== null) {
+        counts.set(bank.subjectId, (counts.get(bank.subjectId) ?? 0) + 1);
+      }
+    }
+    let bestId: number | null = null;
+    let bestCount = -1;
+    for (const [sid, cnt] of counts.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        bestId = sid;
+      }
+    }
+    effectiveSubjectId = bestId;
   }
 
   const created = await prisma.$transaction(async (tx) => {
@@ -102,7 +127,7 @@ export async function POST(req: NextRequest) {
         name,
         description: description || null,
         departmentId: teacher.departmentId,
-        subjectId: resolvedSubject.subjectId,
+        subjectId: effectiveSubjectId,
         createdBy: teacher.id,
         blueprint: blueprint ? (blueprint as Prisma.InputJsonValue) : Prisma.DbNull,
       },

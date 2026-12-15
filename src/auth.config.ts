@@ -10,8 +10,8 @@ export const authConfig = {
   secret: process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET,
   trustHost: true,
   pages: {
-    // 兜底登录页；实际跨角色重定向由 middleware.ts 精细处理
-    signIn: "/teacher/login",
+    // 兜底登录页；实际跨角色重定向由 proxy.ts 精细处理
+    signIn: "/",
   },
   // 此处留空，真正的 Credentials Provider 在 auth.ts 注入（避免 Edge 打包进 Prisma）
   providers: [],

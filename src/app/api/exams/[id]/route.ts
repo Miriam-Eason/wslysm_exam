@@ -176,6 +176,7 @@ export async function PATCH(
         teacher.id,
         data.subjectId,
         data.subjectName,
+        { allowAccessibleCrossDepartment: true },
       );
       subjectUpdate = { subjectId: resolved.subjectId };
     } catch (e) {
@@ -183,7 +184,7 @@ export async function PATCH(
         return fail("NOT_FOUND", "所选科目不存在");
       }
       if (e instanceof Error && e.message === "SUBJECT_WRONG_DEPARTMENT") {
-        return fail("FORBIDDEN", "不能使用其他系部的科目");
+        return fail("FORBIDDEN", "不能使用无访问权限的跨系部科目");
       }
       throw e;
     }

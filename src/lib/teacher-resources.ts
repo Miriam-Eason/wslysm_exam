@@ -5,13 +5,21 @@ import {
   buildSharedPaperWhere,
   canChangeResourceSubject,
   canWriteRole,
-  mergeAccessibleSubjects,
   resolveResourceAccessRole,
   subjectColorForName,
   type AccessibleSubjectInput,
   type ResourceAccessRole,
   type TeacherContext,
 } from "@/lib/teacher-access";
+
+export type TeacherSubjectOption = {
+  id: number;
+  name: string;
+  rawName: string;
+  departmentName: string | null;
+  color: string;
+  isOwnDepartment: boolean;
+};
 
 export type ResourceMemberPreview = {
   teacherId: number;
@@ -73,15 +81,18 @@ export type FormattedPaperSummary = {
   updatedAt: Date;
 };
 
+const subjectRefSelect = {
+  id: true,
+  name: true,
+  color: true,
+  departmentId: true,
+  sortOrder: true,
+  department: { select: { name: true } },
+} as const;
+
 const bankInclude = {
   subjectRef: {
-    select: {
-      id: true,
-      name: true,
-      color: true,
-      departmentId: true,
-      department: { select: { name: true } },
-    },
+    select: subjectRefSelect,
   },
   teacher: {
     select: {
@@ -114,13 +125,7 @@ const bankInclude = {
 
 const paperInclude = {
   subjectRef: {
-    select: {
-      id: true,
-      name: true,
-      color: true,
-      departmentId: true,
-      department: { select: { name: true } },
-    },
+    select: subjectRefSelect,
   },
   teacher: {
     select: {
@@ -151,32 +156,156 @@ const paperInclude = {
   _count: { select: { exams: true } },
 };
 
-function buildMergedSubjectsWithFlag(
-  deptSubjects: Array<{ id: number; name: string; color: string | null; departmentId: number }>,
-  deptName: string | null,
-  extraSubjects: AccessibleSubjectInput[],
+export function formatSubjectOptions(
+  items: AccessibleSubjectInput[],
   teacherDeptId: number | null,
-) {
-  const deptInputs: AccessibleSubjectInput[] = deptSubjects.map((s) => ({
-    ...s,
-    departmentName: deptName,
-  }));
-  const merged = mergeAccessibleSubjects(deptInputs, extraSubjects);
-  const deptIdBySubjectId = new Map<number, number>();
-  for (const s of deptInputs) deptIdBySubjectId.set(s.id, s.departmentId);
-  for (const s of extraSubjects) deptIdBySubjectId.set(s.id, s.departmentId);
+  disambiguate = true,
+): TeacherSubjectOption[] {
+  const byId = new Map<number, AccessibleSubjectInput>();
+  for (const s of items) {
+    if (!byId.has(s.id)) byId.set(s.id, s);
+  }
 
-  return merged.map((s) => ({
-    ...s,
-    isOwnDepartment:
-      teacherDeptId !== null && deptIdBySubjectId.get(s.id) === teacherDeptId,
-  }));
+  const all = Array.from(byId.values()).sort((a, b) => {
+    const aOwn = teacherDeptId !== null && a.departmentId === teacherDeptId ? 1 : 0;
+    const bOwn = teacherDeptId !== null && b.departmentId === teacherDeptId ? 1 : 0;
+    if (aOwn !== bOwn) return bOwn - aOwn;
+    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+    if (orderDiff !== 0) return orderDiff;
+    return a.name.localeCompare(b.name, "zh-CN");
+  });
+
+  const nameCounts = new Map<string, number>();
+  if (disambiguate) {
+    for (const s of all) {
+      nameCounts.set(s.name, (nameCounts.get(s.name) ?? 0) + 1);
+    }
+  }
+
+  return all.map((s) => {
+    const hasDupName = disambiguate && (nameCounts.get(s.name) ?? 0) > 1;
+    const displayName =
+      hasDupName && s.departmentName ? `${s.name}（${s.departmentName}）` : s.name;
+    return {
+      id: s.id,
+      name: displayName,
+      rawName: s.name,
+      departmentName: s.departmentName ?? null,
+      color: s.color ?? subjectColorForName(s.name),
+      isOwnDepartment: teacherDeptId !== null && s.departmentId === teacherDeptId,
+    };
+  });
+}
+
+function toAccessibleSubjectInput(
+  s: {
+    id: number;
+    name: string;
+    color: string | null;
+    departmentId: number;
+    sortOrder?: number;
+    department: { name: string };
+  },
+): AccessibleSubjectInput {
+  return {
+    id: s.id,
+    name: s.name,
+    color: s.color,
+    departmentId: s.departmentId,
+    departmentName: s.department.name,
+    sortOrder: s.sortOrder,
+  };
+}
+
+/**
+ * 加载教师「实际在用科目」：
+ * - 仅来自自有题库、已收藏题库、自有试卷、已收藏试卷、有效考试关联的科目
+ * - ownDepartmentOnly=true 时额外包含本人创建的本系部科目，并过滤为本系部且不加系部后缀
+ */
+export async function loadTeacherActiveSubjects(
+  teacher: Pick<TeacherContext, "id" | "departmentId">,
+  options: { ownDepartmentOnly: boolean; extraSubjects?: AccessibleSubjectInput[] },
+): Promise<TeacherSubjectOption[]> {
+  if (options.ownDepartmentOnly && teacher.departmentId === null) {
+    return [];
+  }
+
+  const sharedBankWhere = buildSharedBankWhere(teacher);
+  const sharedPaperWhere = buildSharedPaperWhere(teacher);
+
+  const [ownBanks, savedBanks, ownPapers, savedPapers, ownExams, createdDeptSubjects] =
+    await Promise.all([
+      prisma.questionBank.findMany({
+        where: { createdBy: teacher.id, subjectId: { not: null } },
+        select: { subjectRef: { select: subjectRefSelect } },
+      }),
+      prisma.teacherSavedBank.findMany({
+        where: {
+          teacherId: teacher.id,
+          bank: { AND: [sharedBankWhere, { subjectId: { not: null } }] },
+        },
+        select: { bank: { select: { subjectRef: { select: subjectRefSelect } } } },
+      }),
+      prisma.paper.findMany({
+        where: { createdBy: teacher.id, deletedAt: null, subjectId: { not: null } },
+        select: { subjectRef: { select: subjectRefSelect } },
+      }),
+      prisma.teacherSavedPaper.findMany({
+        where: {
+          teacherId: teacher.id,
+          paper: { AND: [sharedPaperWhere, { subjectId: { not: null } }] },
+        },
+        select: { paper: { select: { subjectRef: { select: subjectRefSelect } } } },
+      }),
+      prisma.exam.findMany({
+        where: { createdBy: teacher.id, deletedAt: null, subjectId: { not: null } },
+        select: { subjectRef: { select: subjectRefSelect } },
+      }),
+      options.ownDepartmentOnly && teacher.departmentId !== null
+        ? prisma.subject.findMany({
+            where: { departmentId: teacher.departmentId, createdBy: teacher.id },
+            select: subjectRefSelect,
+          })
+        : Promise.resolve([]),
+    ]);
+
+  const collected: AccessibleSubjectInput[] = [];
+  for (const row of ownBanks) {
+    if (row.subjectRef) collected.push(toAccessibleSubjectInput(row.subjectRef));
+  }
+  for (const row of savedBanks) {
+    if (row.bank.subjectRef) collected.push(toAccessibleSubjectInput(row.bank.subjectRef));
+  }
+  for (const row of ownPapers) {
+    if (row.subjectRef) collected.push(toAccessibleSubjectInput(row.subjectRef));
+  }
+  for (const row of savedPapers) {
+    if (row.paper.subjectRef) collected.push(toAccessibleSubjectInput(row.paper.subjectRef));
+  }
+  for (const row of ownExams) {
+    if (row.subjectRef) collected.push(toAccessibleSubjectInput(row.subjectRef));
+  }
+  for (const s of createdDeptSubjects) {
+    collected.push(toAccessibleSubjectInput(s));
+  }
+  if (options.extraSubjects) {
+    for (const s of options.extraSubjects) {
+      collected.push(s);
+    }
+  }
+
+  if (options.ownDepartmentOnly) {
+    const ownDeptItems = collected.filter((s) => s.departmentId === teacher.departmentId);
+    return formatSubjectOptions(ownDeptItems, teacher.departmentId, false);
+  }
+
+  return formatSubjectOptions(collected, teacher.departmentId, true);
 }
 
 export async function loadTeacherBanksData(teacher: TeacherContext) {
   const sharedWhere = buildSharedBankWhere(teacher);
 
-  const [ownRows, savedRows, sharedRows, deptSubjects, teacherDept] = await Promise.all([
+  const [ownRows, savedRows, sharedRows, formSubjects] = await Promise.all([
     prisma.questionBank.findMany({
       where: { createdBy: teacher.id },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
@@ -197,19 +326,7 @@ export async function loadTeacherBanksData(teacher: TeacherContext) {
       orderBy: { updatedAt: "desc" },
       include: bankInclude,
     }),
-    teacher.departmentId !== null
-      ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true, departmentId: true },
-        })
-      : Promise.resolve([]),
-    teacher.departmentId !== null
-      ? prisma.department.findUnique({
-          where: { id: teacher.departmentId },
-          select: { name: true },
-        })
-      : Promise.resolve(null),
+    loadTeacherActiveSubjects(teacher, { ownDepartmentOnly: true }),
   ]);
 
   const savedIdSet = new Set(savedRows.map((s) => s.bankId));
@@ -261,16 +378,10 @@ export async function loadTeacherBanksData(teacher: TeacherContext) {
     };
   };
 
-  const extraSubjects: AccessibleSubjectInput[] = [];
+  const usedSubjects: AccessibleSubjectInput[] = [];
   for (const b of [...ownRows, ...savedRows.map((s) => s.bank), ...sharedRows]) {
     if (b.subjectRef) {
-      extraSubjects.push({
-        id: b.subjectRef.id,
-        name: b.subjectRef.name,
-        color: b.subjectRef.color,
-        departmentId: b.subjectRef.departmentId,
-        departmentName: b.subjectRef.department.name,
-      });
+      usedSubjects.push(toAccessibleSubjectInput(b.subjectRef));
     }
   }
 
@@ -278,19 +389,15 @@ export async function loadTeacherBanksData(teacher: TeacherContext) {
     ownBanks: ownRows.map((b) => formatBank(b, "own", b.isPinned)),
     savedBanks: savedRows.map((s) => formatBank(s.bank, "saved", s.isPinned)),
     sharedBanks: sharedRows.map((b) => formatBank(b, "shared", false)),
-    subjects: buildMergedSubjectsWithFlag(
-      deptSubjects,
-      teacherDept?.name ?? null,
-      extraSubjects,
-      teacher.departmentId,
-    ),
+    subjects: formatSubjectOptions(usedSubjects, teacher.departmentId, true),
+    formSubjects,
   };
 }
 
 export async function loadTeacherPapersData(teacher: TeacherContext) {
   const sharedWhere = buildSharedPaperWhere(teacher);
 
-  const [ownRows, savedRows, sharedRows, deptSubjects, teacherDept] = await Promise.all([
+  const [ownRows, savedRows, sharedRows] = await Promise.all([
     prisma.paper.findMany({
       where: { createdBy: teacher.id, deletedAt: null },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
@@ -311,19 +418,6 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
       orderBy: { updatedAt: "desc" },
       include: paperInclude,
     }),
-    teacher.departmentId !== null
-      ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true, departmentId: true },
-        })
-      : Promise.resolve([]),
-    teacher.departmentId !== null
-      ? prisma.department.findUnique({
-          where: { id: teacher.departmentId },
-          select: { name: true },
-        })
-      : Promise.resolve(null),
   ]);
 
   const savedIdSet = new Set(savedRows.map((s) => s.paperId));
@@ -405,16 +499,10 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
     };
   };
 
-  const extraSubjects: AccessibleSubjectInput[] = [];
+  const usedSubjects: AccessibleSubjectInput[] = [];
   for (const p of [...ownRows, ...savedRows.map((s) => s.paper), ...sharedRows]) {
     if (p.subjectRef) {
-      extraSubjects.push({
-        id: p.subjectRef.id,
-        name: p.subjectRef.name,
-        color: p.subjectRef.color,
-        departmentId: p.subjectRef.departmentId,
-        departmentName: p.subjectRef.department.name,
-      });
+      usedSubjects.push(toAccessibleSubjectInput(p.subjectRef));
     }
   }
 
@@ -422,12 +510,7 @@ export async function loadTeacherPapersData(teacher: TeacherContext) {
     ownPapers: ownRows.map((p) => formatPaper(p, "own", p.isPinned)),
     savedPapers: savedRows.map((s) => formatPaper(s.paper, "saved", s.isPinned)),
     sharedPapers: sharedRows.map((p) => formatPaper(p, "shared", false)),
-    subjects: buildMergedSubjectsWithFlag(
-      deptSubjects,
-      teacherDept?.name ?? null,
-      extraSubjects,
-      teacher.departmentId,
-    ),
+    subjects: formatSubjectOptions(usedSubjects, teacher.departmentId, true),
   };
 }
 
@@ -441,7 +524,13 @@ export async function loadComposerBanks(teacher: TeacherContext) {
       where: { createdBy: teacher.id },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
       include: {
-        subjectRef: { select: { name: true, color: true } },
+        subjectRef: {
+          select: {
+            name: true,
+            color: true,
+            department: { select: { name: true } },
+          },
+        },
         teacher: { select: { name: true } },
         _count: { select: { questions: true } },
       },
@@ -455,7 +544,13 @@ export async function loadComposerBanks(teacher: TeacherContext) {
       include: {
         bank: {
           include: {
-            subjectRef: { select: { name: true, color: true } },
+            subjectRef: {
+              select: {
+                name: true,
+                color: true,
+                department: { select: { name: true } },
+              },
+            },
             teacher: { select: { name: true } },
             _count: { select: { questions: true } },
           },
@@ -473,6 +568,7 @@ export async function loadComposerBanks(teacher: TeacherContext) {
         subjectId: b.subjectId,
         subject: subjectName,
         subjectColor: b.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+        subjectDepartmentName: b.subjectRef?.department?.name ?? null,
         ownerName: b.teacher.name,
         origin: "own" as const,
         questionCount: b._count.questions,
@@ -487,6 +583,7 @@ export async function loadComposerBanks(teacher: TeacherContext) {
         subjectId: b.subjectId,
         subject: subjectName,
         subjectColor: b.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+        subjectDepartmentName: b.subjectRef?.department?.name ?? null,
         ownerName: b.teacher.name,
         origin: "saved" as const,
         questionCount: b._count.questions,

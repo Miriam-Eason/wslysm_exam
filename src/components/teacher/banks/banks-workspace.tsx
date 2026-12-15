@@ -67,6 +67,7 @@ import {
   buildCollaboratorAvatars,
   formatShareSummaryText,
 } from "@/components/teacher/shared/share-helpers";
+import { buildDisplaySubjects } from "@/lib/subject-display";
 import { BankFormContent } from "./bank-form-content";
 import { ChapterPanel } from "./chapter-panel";
 import type { BankPayload, BankSummary, SubjectOption } from "./types";
@@ -334,11 +335,23 @@ export function BanksWorkspace({
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
+  const visibleSubjects = useMemo(() => {
+    const active = data.subjects.filter((sub) => {
+      const count = subjectCounts.counts.get(String(sub.id)) ?? 0;
+      return count > 0 || subjectFilter === String(sub.id);
+    });
+    return buildDisplaySubjects(active);
+  }, [data.subjects, subjectCounts.counts, subjectFilter]);
+
   const selectedSubject: SubjectOption | null = useMemo(() => {
     const parsed = Number(subjectFilter);
     if (!Number.isInteger(parsed) || parsed <= 0) return null;
-    return data.subjects.find((s) => s.id === parsed) ?? null;
-  }, [subjectFilter, data.subjects]);
+    return (
+      visibleSubjects.find((s) => s.id === parsed) ??
+      data.subjects.find((s) => s.id === parsed) ??
+      null
+    );
+  }, [subjectFilter, visibleSubjects, data.subjects]);
 
   const canManageSelectedChapters = useMemo(() => {
     if (!selectedSubject) return false;
@@ -544,7 +557,7 @@ export function BanksWorkspace({
               <span className={styles.subjectCount}>{subjectCounts.total}</span>
             </button>
 
-            {data.subjects.map((sub) => {
+            {visibleSubjects.map((sub) => {
               const count = subjectCounts.counts.get(String(sub.id)) ?? 0;
               const selected = subjectFilter === String(sub.id);
               const disabled = count === 0 && !selected;
@@ -581,27 +594,29 @@ export function BanksWorkspace({
               );
             })}
 
-            <button
-              type="button"
-              disabled={subjectCounts.uncategorized === 0 && subjectFilter !== "none"}
-              className={styles.subjectBtn}
-              data-selected={subjectFilter === "none" ? "true" : undefined}
-              onClick={() => {
-                selectSubject("none");
-                onAfterPick?.();
-              }}
-            >
-              {subjectFilter === "none" && (
-                <m.span
-                  layoutId={`subject-pill-${groupKey}`}
-                  className={styles.subjectActivePill}
-                  transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
-                  aria-hidden="true"
-                />
-              )}
-              <span className={styles.subjectName}>未归类</span>
-              <span className={styles.subjectCount}>{subjectCounts.uncategorized}</span>
-            </button>
+            {(subjectCounts.uncategorized > 0 || subjectFilter === "none") && (
+              <button
+                type="button"
+                disabled={subjectCounts.uncategorized === 0 && subjectFilter !== "none"}
+                className={styles.subjectBtn}
+                data-selected={subjectFilter === "none" ? "true" : undefined}
+                onClick={() => {
+                  selectSubject("none");
+                  onAfterPick?.();
+                }}
+              >
+                {subjectFilter === "none" && (
+                  <m.span
+                    layoutId={`subject-pill-${groupKey}`}
+                    className={styles.subjectActivePill}
+                    transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={styles.subjectName}>未归类</span>
+                <span className={styles.subjectCount}>{subjectCounts.uncategorized}</span>
+              </button>
+            )}
           </div>
         </LayoutGroup>
       </div>
@@ -1423,7 +1438,7 @@ export function BanksWorkspace({
           <BankFormContent
             key={editing ? `edit-${editing.id}` : `new-${selectedSubject?.id ?? "none"}`}
             editing={editing}
-            subjects={data.subjects}
+            subjects={data.formSubjects}
             defaultSubjectId={selectedSubject?.id ?? null}
             onCancel={() => setFormOpen(false)}
             onSaved={async (msg) => {

@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth-guard";
 import { prisma } from "@/lib/prisma";
 import { getTeacherShellMeta, subjectColorForName } from "@/lib/teacher-access";
+import { formatSubjectOptions } from "@/lib/teacher-resources";
 import { ExamsWorkspace } from "@/components/teacher/exams/exams-workspace";
 import type { ExamSummary } from "@/components/teacher/exams/types";
 
@@ -13,12 +14,21 @@ export default async function TeacherExamsPage() {
   const teacher = await getTeacherShellMeta(Number(session.user.id));
   if (!teacher) return null;
 
-  const [examRows, classRows, subjectRows] = await Promise.all([
+  const [examRows, classRows] = await Promise.all([
     prisma.exam.findMany({
       where: { createdBy: teacher.id },
       orderBy: { createdAt: "desc" },
       include: {
-        subjectRef: { select: { id: true, name: true, color: true } },
+        subjectRef: {
+          select: {
+            id: true,
+            name: true,
+            color: true,
+            departmentId: true,
+            sortOrder: true,
+            department: { select: { name: true } },
+          },
+        },
         paper: { select: { id: true, name: true } },
         _count: { select: { examQuestions: true, attempts: true } },
         classes: { include: { class: { select: { id: true, name: true } } } },
@@ -29,13 +39,6 @@ export default async function TeacherExamsPage() {
       select: { class: { select: { id: true, name: true } } },
       orderBy: { class: { name: "asc" } },
     }),
-    teacher.departmentId
-      ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true },
-        })
-      : Promise.resolve([]),
   ]);
 
   const examIds = examRows.map((e) => e.id);
@@ -78,6 +81,18 @@ export default async function TeacherExamsPage() {
     };
   });
 
+  const usedSubjects = examRows
+    .map((e) => e.subjectRef)
+    .filter((s): s is NonNullable<typeof s> => s !== null)
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      color: s.color,
+      departmentId: s.departmentId,
+      departmentName: s.department.name,
+      sortOrder: s.sortOrder,
+    }));
+
   return (
     <ExamsWorkspace
       userName={teacher.name}
@@ -86,11 +101,7 @@ export default async function TeacherExamsPage() {
       isAdmin={teacher.isAdmin}
       initialExams={exams}
       classes={classRows.map((c) => c.class)}
-      subjects={subjectRows.map((s) => ({
-        id: s.id,
-        name: s.name,
-        color: s.color ?? subjectColorForName(s.name),
-      }))}
+      subjects={formatSubjectOptions(usedSubjects, teacher.departmentId, true)}
       serverNowIso={new Date().toISOString()}
     />
   );

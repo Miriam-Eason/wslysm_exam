@@ -66,7 +66,7 @@ export function ChangePasswordDialog() {
       }
       setOpen(false);
       toast.success("密码已修改，请重新登录");
-      await signOut({ redirectTo: "/student/login" });
+      await signOut({ redirectTo: "/?role=student" });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "修改失败，请重试");
       setSubmitting(false);

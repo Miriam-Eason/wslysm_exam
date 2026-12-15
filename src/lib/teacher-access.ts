@@ -386,6 +386,7 @@ export type AccessibleSubjectInput = {
   color: string | null;
   departmentId: number;
   departmentName?: string | null;
+  sortOrder?: number;
 };
 
 /**
@@ -394,7 +395,13 @@ export type AccessibleSubjectInput = {
 export function mergeAccessibleSubjects(
   deptSubjects: AccessibleSubjectInput[],
   extraSubjects: AccessibleSubjectInput[],
-): Array<{ id: number; name: string; color: string }> {
+): Array<{
+  id: number;
+  name: string;
+  rawName: string;
+  departmentName: string | null;
+  color: string;
+}> {
   const byId = new Map<number, AccessibleSubjectInput>();
   for (const s of deptSubjects) byId.set(s.id, s);
   for (const s of extraSubjects) {
@@ -414,9 +421,51 @@ export function mergeAccessibleSubjects(
     return {
       id: s.id,
       name: displayName,
+      rawName: s.name,
+      departmentName: s.departmentName ?? null,
       color: s.color ?? subjectColorForName(s.name),
     };
   });
+}
+
+/**
+ * 校验教师是否可复用指定科目：本系部科目直接允许，跨系部科目需至少关联一个可读题库/试卷或自有考试。
+ */
+export async function canTeacherReuseSubject(
+  teacher: Pick<TeacherContext, "id" | "departmentId">,
+  subjectId: number,
+): Promise<boolean> {
+  const subject = await prisma.subject.findUnique({
+    where: { id: subjectId },
+    select: { id: true, departmentId: true },
+  });
+  if (!subject) return false;
+  if (teacher.departmentId !== null && subject.departmentId === teacher.departmentId) {
+    return true;
+  }
+
+  const [bank, paper, exam] = await Promise.all([
+    prisma.questionBank.findFirst({
+      where: {
+        subjectId,
+        ...buildReadableBankWhere(teacher),
+      },
+      select: { id: true },
+    }),
+    prisma.paper.findFirst({
+      where: {
+        subjectId,
+        ...buildReadablePaperWhere(teacher),
+      },
+      select: { id: true },
+    }),
+    prisma.exam.findFirst({
+      where: { subjectId, createdBy: teacher.id },
+      select: { id: true },
+    }),
+  ]);
+
+  return Boolean(bank || paper || exam);
 }
 
 export type ResolvedSubject = {
@@ -426,7 +475,7 @@ export type ResolvedSubject = {
 
 /**
  * 根据 subjectId 或 subjectName 解析（或在本系部内 upsert）Subject 记录。
- * - 传入 subjectId 时校验归属指定系部（或教师未分配系部时直接校验存在）
+ * - 传入 subjectId 时默认校验归属指定系部；若开启 allowAccessibleCrossDepartment，则允许复用教师有读权限的跨系部资源所属科目
  * - 传入 subjectName 时在指定系部内按名称防重 upsert
  * - 两者皆空则返回 { subjectId: null, subjectName: null }
  */
@@ -435,6 +484,7 @@ export async function resolveOrCreateSubject(
   teacherId: number,
   subjectId?: number | null,
   subjectName?: string | null,
+  options?: { allowAccessibleCrossDepartment?: boolean },
 ): Promise<ResolvedSubject> {
   if (subjectId != null) {
     const existing = await prisma.subject.findUnique({
@@ -445,7 +495,17 @@ export async function resolveOrCreateSubject(
       throw new Error("SUBJECT_NOT_FOUND");
     }
     if (departmentId !== null && existing.departmentId !== departmentId) {
-      throw new Error("SUBJECT_WRONG_DEPARTMENT");
+      if (options?.allowAccessibleCrossDepartment) {
+        const allowed = await canTeacherReuseSubject(
+          { id: teacherId, departmentId },
+          existing.id,
+        );
+        if (!allowed) {
+          throw new Error("SUBJECT_WRONG_DEPARTMENT");
+        }
+      } else {
+        throw new Error("SUBJECT_WRONG_DEPARTMENT");
+      }
     }
     return { subjectId: existing.id, subjectName: existing.name };
   }

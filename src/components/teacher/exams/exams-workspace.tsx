@@ -50,6 +50,7 @@ import { TeacherShell, MobileUserMenuButton } from "@/components/teacher/shell/t
 import type { SubjectOption } from "@/components/teacher/banks/types";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
+import { buildDisplaySubjects } from "@/lib/subject-display";
 import {
   CloseExamDialog,
   EditDeadlineDialog,
@@ -461,11 +462,23 @@ export function ExamsWorkspace({
     }
   }
 
+  const visibleSubjects = useMemo(() => {
+    const active = subjects.filter((s) => {
+      const count = subjectCounts.m.get(s.id) ?? 0;
+      return count > 0 || subjectFilter === String(s.id);
+    });
+    return buildDisplaySubjects(active);
+  }, [subjects, subjectCounts.m, subjectFilter]);
+
   const selectedSubject = useMemo(() => {
     const parsed = Number(subjectFilter);
     if (!Number.isInteger(parsed) || parsed <= 0) return null;
-    return subjects.find((s) => s.id === parsed) ?? null;
-  }, [subjectFilter, subjects]);
+    return (
+      visibleSubjects.find((s) => s.id === parsed) ??
+      subjects.find((s) => s.id === parsed) ??
+      null
+    );
+  }, [subjectFilter, visibleSubjects, subjects]);
 
   const hasFacetIndicator =
     typeFilter !== "ALL" || classFilter !== "all" || subjectFilter !== "all";
@@ -612,7 +625,7 @@ export function ExamsWorkspace({
                 <span className={styles.facetCount}>{subjectCounts.all}</span>
               </button>
 
-              {subjects.map((s) => {
+              {visibleSubjects.map((s) => {
                 const key = String(s.id);
                 const count = subjectCounts.m.get(s.id) ?? 0;
                 const active = subjectFilter === key;
@@ -649,29 +662,31 @@ export function ExamsWorkspace({
                 );
               })}
 
-              <button
-                type="button"
-                disabled={subjectFilter !== "none" && subjectCounts.none === 0}
-                className={styles.facetBtn}
-                data-selected={subjectFilter === "none" ? "true" : undefined}
-                onClick={() => {
-                  setSubjectFilter("none");
-                  setPage(1);
-                  onPick?.();
-                }}
-              >
-                {subjectFilter === "none" && (
-                  <m.span
-                    layoutId="exam-subject-pill"
-                    className={styles.facetActivePill}
-                    transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
-                  />
-                )}
-                <span className={styles.facetBtnLabel}>
-                  <span className={styles.facetName}>未归类</span>
-                </span>
-                <span className={styles.facetCount}>{subjectCounts.none}</span>
-              </button>
+              {(subjectCounts.none > 0 || subjectFilter === "none") && (
+                <button
+                  type="button"
+                  disabled={subjectFilter !== "none" && subjectCounts.none === 0}
+                  className={styles.facetBtn}
+                  data-selected={subjectFilter === "none" ? "true" : undefined}
+                  onClick={() => {
+                    setSubjectFilter("none");
+                    setPage(1);
+                    onPick?.();
+                  }}
+                >
+                  {subjectFilter === "none" && (
+                    <m.span
+                      layoutId="exam-subject-pill"
+                      className={styles.facetActivePill}
+                      transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
+                    />
+                  )}
+                  <span className={styles.facetBtnLabel}>
+                    <span className={styles.facetName}>未归类</span>
+                  </span>
+                  <span className={styles.facetCount}>{subjectCounts.none}</span>
+                </button>
+              )}
             </div>
           </LayoutGroup>
         </div>

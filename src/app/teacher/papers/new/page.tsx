@@ -1,7 +1,6 @@
 import { requireRole } from "@/lib/auth-guard";
-import { prisma } from "@/lib/prisma";
-import { getTeacherShellMeta, subjectColorForName } from "@/lib/teacher-access";
-import { loadComposerBanks } from "@/lib/teacher-resources";
+import { getTeacherShellMeta } from "@/lib/teacher-access";
+import { loadComposerBanks, loadTeacherActiveSubjects } from "@/lib/teacher-resources";
 import { NewPaperWorkspace } from "@/components/teacher/papers/new-paper-workspace";
 
 export const metadata = {
@@ -15,13 +14,7 @@ export default async function TeacherNewPaperPage() {
 
   const [banks, subjects] = await Promise.all([
     loadComposerBanks(teacher),
-    teacher.departmentId
-      ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true },
-        })
-      : Promise.resolve([]),
+    loadTeacherActiveSubjects(teacher, { ownDepartmentOnly: false }),
   ]);
 
   return (
@@ -31,12 +24,7 @@ export default async function TeacherNewPaperPage() {
       userDepartmentName={teacher.departmentName}
       isAdmin={teacher.isAdmin}
       banks={banks}
-      subjects={subjects.map((s) => ({
-        id: s.id,
-        name: s.name,
-        color: s.color ?? subjectColorForName(s.name),
-        isOwnDepartment: true,
-      }))}
+      subjects={subjects}
     />
   );
 }

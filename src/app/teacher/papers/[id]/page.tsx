@@ -7,9 +7,8 @@ import {
   canWriteRole,
   getTeacherShellMeta,
   resolveResourceAccessRole,
-  subjectColorForName,
 } from "@/lib/teacher-access";
-import { loadComposerBanks } from "@/lib/teacher-resources";
+import { loadComposerBanks, loadTeacherActiveSubjects } from "@/lib/teacher-resources";
 import { PaperDetailWorkspace } from "@/components/teacher/papers/paper-detail-workspace";
 import type { QType } from "@/lib/question";
 
@@ -33,7 +32,16 @@ export default async function TeacherPaperDetailPage({
     where: { id: paperId },
     include: {
       teacher: { select: { name: true, department: { select: { name: true } } } },
-      subjectRef: { select: { id: true, name: true, color: true } },
+      subjectRef: {
+        select: {
+          id: true,
+          name: true,
+          color: true,
+          departmentId: true,
+          sortOrder: true,
+          department: { select: { name: true } },
+        },
+      },
       questions: { orderBy: { order: "asc" } },
       members: {
         orderBy: [{ role: "asc" }, { createdAt: "asc" }],
@@ -68,7 +76,18 @@ export default async function TeacherPaperDetailPage({
   const canWrite = canWriteRole(accessRole);
   const canChangeSubject = canChangeResourceSubject(teacher, paper, accessRole);
 
-  const subjectOwnerDeptId = paper.departmentId ?? teacher.departmentId;
+  const extraSubjects = paper.subjectRef
+    ? [
+        {
+          id: paper.subjectRef.id,
+          name: paper.subjectRef.name,
+          color: paper.subjectRef.color,
+          departmentId: paper.subjectRef.departmentId,
+          departmentName: paper.subjectRef.department.name,
+          sortOrder: paper.subjectRef.sortOrder,
+        },
+      ]
+    : [];
 
   const [savedRecord, subjects, composerBanks] = await Promise.all([
     isOwner
@@ -76,11 +95,10 @@ export default async function TeacherPaperDetailPage({
       : prisma.teacherSavedPaper.findUnique({
           where: { teacherId_paperId: { teacherId: teacher.id, paperId } },
         }),
-    subjectOwnerDeptId
-      ? prisma.subject.findMany({
-          where: { departmentId: subjectOwnerDeptId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true },
+    canChangeSubject
+      ? loadTeacherActiveSubjects(teacher, {
+          ownDepartmentOnly: !isOwner,
+          extraSubjects,
         })
       : Promise.resolve([]),
     canWrite ? loadComposerBanks(teacher) : Promise.resolve([]),
@@ -130,12 +148,7 @@ export default async function TeacherPaperDetailPage({
           analysis: q.analysis,
         })),
       }}
-      subjects={subjects.map((s) => ({
-        id: s.id,
-        name: s.name,
-        color: s.color ?? subjectColorForName(s.name),
-        isOwnDepartment: canChangeSubject,
-      }))}
+      subjects={subjects}
       readableBanks={composerBanks.map((b) => ({
         id: b.id,
         name: b.name,

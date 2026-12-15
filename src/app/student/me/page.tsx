@@ -119,7 +119,7 @@ export default async function StudentMePage() {
         <div className="flex flex-col gap-3">
           <ChangePasswordDialog />
           <SignOutButton
-            redirectTo="/student/login"
+            redirectTo="/?role=student"
             className="flex h-14 w-full items-center justify-center rounded-2xl text-[17px] font-semibold transition active:scale-[0.98]"
             style={{ background: "rgba(120,120,128,0.12)", color: "#ff3b30" }}
           />

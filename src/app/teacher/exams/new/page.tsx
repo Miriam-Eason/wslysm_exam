@@ -6,8 +6,9 @@ import {
   getPaperAccessRole,
   getTeacherShellMeta,
   subjectColorForName,
+  type AccessibleSubjectInput,
 } from "@/lib/teacher-access";
-import { loadComposerBanks } from "@/lib/teacher-resources";
+import { loadComposerBanks, loadTeacherActiveSubjects } from "@/lib/teacher-resources";
 import { NewExamWorkspace } from "@/components/teacher/exams/new-exam-workspace";
 import type {
   WizardClassOption,
@@ -17,6 +18,15 @@ import type {
 export const metadata = {
   title: "新建考试 · 无锡旅游商贸助学宝",
 };
+
+const wizardPaperSubjectSelect = {
+  id: true,
+  name: true,
+  color: true,
+  departmentId: true,
+  sortOrder: true,
+  department: { select: { name: true } },
+} as const;
 
 export default async function TeacherNewExamPage({
   searchParams,
@@ -34,13 +44,13 @@ export default async function TeacherNewExamPage({
 
   const sharedPaperWhere = buildSharedPaperWhere(teacher);
 
-  const [banks, ownPapers, savedPaperRows, classRows, subjects] = await Promise.all([
+  const [banks, ownPapers, savedPaperRows, classRows] = await Promise.all([
     loadComposerBanks(teacher),
     prisma.paper.findMany({
       where: { createdBy: teacher.id, deletedAt: null },
       orderBy: [{ isPinned: "desc" }, { updatedAt: "desc" }],
       include: {
-        subjectRef: { select: { name: true, color: true } },
+        subjectRef: { select: wizardPaperSubjectSelect },
         teacher: { select: { name: true } },
         questions: { select: { score: true } },
       },
@@ -54,7 +64,7 @@ export default async function TeacherNewExamPage({
       include: {
         paper: {
           include: {
-            subjectRef: { select: { name: true, color: true } },
+            subjectRef: { select: wizardPaperSubjectSelect },
             teacher: { select: { name: true } },
             questions: { select: { score: true } },
           },
@@ -70,13 +80,6 @@ export default async function TeacherNewExamPage({
       },
       orderBy: { class: { name: "asc" } },
     }),
-    teacher.departmentId
-      ? prisma.subject.findMany({
-          where: { departmentId: teacher.departmentId },
-          orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-          select: { id: true, name: true, color: true },
-        })
-      : Promise.resolve([]),
   ]);
 
   const papers: WizardPaperOption[] = [
@@ -88,6 +91,7 @@ export default async function TeacherNewExamPage({
         subjectId: p.subjectId,
         subject: subjectName,
         subjectColor: p.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+        subjectDepartmentName: p.subjectRef?.department?.name ?? null,
         ownerName: p.teacher.name,
         origin: "own" as const,
         questionCount: p.questions.length,
@@ -103,6 +107,7 @@ export default async function TeacherNewExamPage({
         subjectId: p.subjectId,
         subject: subjectName,
         subjectColor: p.subjectRef?.color ?? (subjectName ? subjectColorForName(subjectName) : null),
+        subjectDepartmentName: p.subjectRef?.department?.name ?? null,
         ownerName: p.teacher.name,
         origin: "saved" as const,
         questionCount: p.questions.length,
@@ -111,20 +116,32 @@ export default async function TeacherNewExamPage({
     }),
   ];
 
-  // 若通过分享试卷详情直接点「发布考试」，即便尚未收藏，只要有读权限也纳入预选列表
+  const extraSubjects: AccessibleSubjectInput[] = [];
+
+  // 若通过分享试卷详情直接点「发布考试」，即便尚未收藏，只要有读权限也纳入预选列表与在用科目
   if (preselectId && !papers.some((p) => p.id === preselectId)) {
     const paperAccess = await getPaperAccessRole(prisma, teacher, preselectId);
     if (paperAccess && canReadRole(paperAccess.role)) {
       const sharedPaper = await prisma.paper.findUnique({
         where: { id: preselectId },
         include: {
-          subjectRef: { select: { name: true, color: true } },
+          subjectRef: { select: wizardPaperSubjectSelect },
           teacher: { select: { name: true } },
           questions: { select: { score: true } },
         },
       });
       if (sharedPaper && !sharedPaper.deletedAt) {
         const subjectName = sharedPaper.subjectRef?.name ?? null;
+        if (sharedPaper.subjectRef) {
+          extraSubjects.push({
+            id: sharedPaper.subjectRef.id,
+            name: sharedPaper.subjectRef.name,
+            color: sharedPaper.subjectRef.color,
+            departmentId: sharedPaper.subjectRef.departmentId,
+            departmentName: sharedPaper.subjectRef.department.name,
+            sortOrder: sharedPaper.subjectRef.sortOrder,
+          });
+        }
         papers.unshift({
           id: sharedPaper.id,
           name: sharedPaper.name,
@@ -133,6 +150,7 @@ export default async function TeacherNewExamPage({
           subjectColor:
             sharedPaper.subjectRef?.color ??
             (subjectName ? subjectColorForName(subjectName) : null),
+          subjectDepartmentName: sharedPaper.subjectRef?.department?.name ?? null,
           ownerName: sharedPaper.teacher.name,
           origin: "shared",
           questionCount: sharedPaper.questions.length,
@@ -142,6 +160,11 @@ export default async function TeacherNewExamPage({
       }
     }
   }
+
+  const subjects = await loadTeacherActiveSubjects(teacher, {
+    ownDepartmentOnly: false,
+    extraSubjects,
+  });
 
   const classes: WizardClassOption[] = classRows.map((ct) => ({
     id: ct.class.id,
@@ -158,12 +181,7 @@ export default async function TeacherNewExamPage({
       banks={banks}
       papers={papers}
       classes={classes}
-      subjects={subjects.map((s) => ({
-        id: s.id,
-        name: s.name,
-        color: s.color ?? subjectColorForName(s.name),
-        isOwnDepartment: true,
-      }))}
+      subjects={subjects}
       initialPaperId={preselectId}
     />
   );

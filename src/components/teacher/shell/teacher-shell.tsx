@@ -71,7 +71,7 @@ export function MobileUserMenuButton() {
       theme={themePreference}
       onThemeChange={setThemePreferenceWithTransition}
       items={ctx.items}
-      onSignOut={() => signOut({ redirectTo: "/teacher/login" })}
+      onSignOut={() => signOut({ redirectTo: "/?role=teacher" })}
     />
   );
 }
@@ -162,7 +162,7 @@ export function TeacherShell({
       }
       setPwdOpen(false);
       toast({ type: "success", title: "密码已修改，请重新登录" });
-      await signOut({ redirectTo: "/teacher/login" });
+      await signOut({ redirectTo: "/?role=teacher" });
     } catch (err) {
       setPwdError(err instanceof Error ? err.message : "修改失败，请重试");
       setPwdBusy(false);
@@ -239,7 +239,7 @@ export function TeacherShell({
               theme={themePreference}
               onThemeChange={setThemePreferenceWithTransition}
               items={userMenuItems}
-              onSignOut={() => signOut({ redirectTo: "/teacher/login" })}
+              onSignOut={() => signOut({ redirectTo: "/?role=teacher" })}
               className={styles.userMenuFull}
             />
           </div>

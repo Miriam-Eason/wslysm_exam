@@ -17,6 +17,7 @@ import SegmentedControl from "@/components/arc/segmented-control/segmented-contr
 import { Select } from "@/components/arc/select/select";
 import { motionTokens } from "@/components/arc/lib/motion-tokens";
 import type { SubjectOption } from "@/components/teacher/banks/types";
+import { deriveFilterSubjectsFromItems } from "@/lib/subject-display";
 import {
   DIFFICULTIES,
   DIFFICULTY_LABELS,
@@ -33,18 +34,20 @@ const settle = { bounceStiffness: 520, bounceDamping: 40 };
 
 export function BankPickerPanel({
   composer,
-  subjects,
+  subjects: _unusedSubjects,
   title = "选择来源题库",
   onAfterSelect,
   compact = false,
 }: {
   composer: CrossBankComposerState;
-  subjects: SubjectOption[];
+  subjects?: SubjectOption[];
   title?: string;
   onAfterSelect?: () => void;
   compact?: boolean;
 }) {
+  void _unusedSubjects;
   const {
+    banks,
     bankSubjectFilter,
     setBankSubjectFilter,
     bankSearch,
@@ -56,6 +59,15 @@ export function BankPickerPanel({
     dimsLoading,
     toggleBank,
   } = composer;
+
+  const derivedFilter = deriveFilterSubjectsFromItems(banks);
+  const filterOptions = [
+    { value: "__ALL__", label: "全部科目" },
+    ...derivedFilter.subjects.map((s) => ({ value: String(s.id), label: s.name })),
+    ...(derivedFilter.hasUncategorized || bankSubjectFilter === "__NONE__"
+      ? [{ value: "__NONE__", label: "未归类" }]
+      : []),
+  ];
 
   return (
     <div className={styles.stageStack} aria-label="来源题库">
@@ -97,11 +109,7 @@ export function BankPickerPanel({
             label="按科目筛选题库"
             value={bankSubjectFilter}
             onValueChange={setBankSubjectFilter}
-            options={[
-              { value: "__ALL__", label: "全部科目" },
-              ...subjects.map((s) => ({ value: String(s.id), label: s.name })),
-              { value: "__NONE__", label: "未归类" },
-            ]}
+            options={filterOptions}
           />
         </div>
         <div className={`${styles.bankSearchWrap} arcSrLabelField`}>

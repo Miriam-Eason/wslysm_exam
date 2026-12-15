@@ -31,6 +31,7 @@ export default async function TeacherBanksPage() {
         savedBanks: data.savedBanks.map(serialize),
         sharedBanks: data.sharedBanks.map(serialize),
         subjects: data.subjects,
+        formSubjects: data.formSubjects,
       }}
     />
   );

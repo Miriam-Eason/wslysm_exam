@@ -11,11 +11,13 @@ import { prisma } from "@/lib/prisma";
 import { fail } from "@/lib/api";
 import type { Role } from "@/lib/validations/auth";
 
-const LOGIN_PATH: Record<Role, string> = {
-  teacher: "/teacher/login",
-  admin: "/superadmin",
-  student: "/student/login",
-};
+function buildLoginRedirect(role: Role, forceSignIn = false): string {
+  if (role === "admin") {
+    return forceSignIn ? "/superadmin?forceSignIn=1" : "/superadmin";
+  }
+  const base = role === "teacher" ? "/?role=teacher" : "/?role=student";
+  return forceSignIn ? `${base}&forceSignIn=1` : base;
+}
 
 /**
  * 要求当前会话角色等于 role，否则重定向到对应登录页。
@@ -39,12 +41,12 @@ function hasRoleAccess(session: Session, targetRole: Role): boolean {
 export const requireRole = cache(async (role: Role): Promise<Session> => {
   const session = await auth();
   if (!session || !hasRoleAccess(session, role)) {
-    redirect(LOGIN_PATH[role]);
+    redirect(buildLoginRedirect(role));
   }
 
   const userId = Number(session.user.id);
   if (!Number.isFinite(userId)) {
-    redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
+    redirect(buildLoginRedirect(role, true));
   }
 
   if (role === "admin") {
@@ -52,22 +54,22 @@ export const requireRole = cache(async (role: Role): Promise<Session> => {
       where: { id: userId },
       select: { id: true, isAdmin: true },
     });
-    if (!teacher) redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
+    if (!teacher) redirect(buildLoginRedirect(role, true));
     if (!teacher.isAdmin) {
-      redirect(session.user.role === "teacher" ? "/teacher" : `${LOGIN_PATH[role]}?forceSignIn=1`);
+      redirect(session.user.role === "teacher" ? "/teacher" : buildLoginRedirect(role, true));
     }
   } else if (role === "teacher") {
     const exists = await prisma.teacher.findUnique({
       where: { id: userId },
       select: { id: true },
     });
-    if (!exists) redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
+    if (!exists) redirect(buildLoginRedirect(role, true));
   } else if (role === "student") {
     const exists = await prisma.student.findUnique({
       where: { id: userId, deletedAt: null },
       select: { id: true },
     });
-    if (!exists) redirect(`${LOGIN_PATH[role]}?forceSignIn=1`);
+    if (!exists) redirect(buildLoginRedirect(role, true));
   }
 
   return session;

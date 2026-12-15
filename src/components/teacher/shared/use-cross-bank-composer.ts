@@ -429,6 +429,7 @@ export function useCrossBankComposer({
   );
 
   return {
+    banks,
     bankSubjectFilter,
     setBankSubjectFilter,
     bankSearch,

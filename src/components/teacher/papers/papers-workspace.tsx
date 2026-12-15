@@ -64,6 +64,7 @@ import {
 } from "@/components/teacher/shared/share-helpers";
 import { teacherRoutes } from "@/components/teacher/routes";
 import { useMediaMatch } from "@/components/teacher/use-media-match";
+import { buildDisplaySubjects } from "@/lib/subject-display";
 import type { PaperPayload, PaperSummary } from "./types";
 import styles from "./papers-workspace.module.css";
 
@@ -303,11 +304,23 @@ export function PapersWorkspace({
   const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
   const favoriteCount = useMemo(() => minePool.filter((p) => p.isPinned).length, [minePool]);
 
+  const visibleSubjects = useMemo(() => {
+    const active = data.subjects.filter((sub) => {
+      const count = subjectCounts.counts.get(String(sub.id)) ?? 0;
+      return count > 0 || subjectFilter === String(sub.id);
+    });
+    return buildDisplaySubjects(active);
+  }, [data.subjects, subjectCounts.counts, subjectFilter]);
+
   const selectedSubject = useMemo(() => {
     const parsed = Number(subjectFilter);
     if (!Number.isInteger(parsed) || parsed <= 0) return null;
-    return data.subjects.find((s) => s.id === parsed) ?? null;
-  }, [subjectFilter, data.subjects]);
+    return (
+      visibleSubjects.find((s) => s.id === parsed) ??
+      data.subjects.find((s) => s.id === parsed) ??
+      null
+    );
+  }, [subjectFilter, visibleSubjects, data.subjects]);
 
   function selectSubject(next: string) {
     setSubjectFilter(next);
@@ -467,7 +480,7 @@ export function PapersWorkspace({
               <span className={styles.subjectCount}>{subjectCounts.total}</span>
             </button>
 
-            {data.subjects.map((sub) => {
+            {visibleSubjects.map((sub) => {
               const count = subjectCounts.counts.get(String(sub.id)) ?? 0;
               const selected = subjectFilter === String(sub.id);
               const disabled = count === 0 && !selected;
@@ -504,27 +517,29 @@ export function PapersWorkspace({
               );
             })}
 
-            <button
-              type="button"
-              disabled={subjectCounts.uncategorized === 0 && subjectFilter !== "none"}
-              className={styles.subjectBtn}
-              data-selected={subjectFilter === "none" ? "true" : undefined}
-              onClick={() => {
-                selectSubject("none");
-                onAfterPick?.();
-              }}
-            >
-              {subjectFilter === "none" && (
-                <m.span
-                  layoutId={`paper-subject-pill-${groupKey}`}
-                  className={styles.subjectActivePill}
-                  transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
-                  aria-hidden="true"
-                />
-              )}
-              <span className={styles.subjectName}>未归类</span>
-              <span className={styles.subjectCount}>{subjectCounts.uncategorized}</span>
-            </button>
+            {(subjectCounts.uncategorized > 0 || subjectFilter === "none") && (
+              <button
+                type="button"
+                disabled={subjectCounts.uncategorized === 0 && subjectFilter !== "none"}
+                className={styles.subjectBtn}
+                data-selected={subjectFilter === "none" ? "true" : undefined}
+                onClick={() => {
+                  selectSubject("none");
+                  onAfterPick?.();
+                }}
+              >
+                {subjectFilter === "none" && (
+                  <m.span
+                    layoutId={`paper-subject-pill-${groupKey}`}
+                    className={styles.subjectActivePill}
+                    transition={reduced ? { duration: 0 } : motionTokens.spring.morph}
+                    aria-hidden="true"
+                  />
+                )}
+                <span className={styles.subjectName}>未归类</span>
+                <span className={styles.subjectCount}>{subjectCounts.uncategorized}</span>
+              </button>
+            )}
           </div>
         </LayoutGroup>
       </div>

@@ -53,6 +53,7 @@ export type WizardPaperOption = {
   subjectId: number | null;
   subject: string | null;
   subjectColor: string | null;
+  subjectDepartmentName?: string | null;
   ownerName: string;
   origin: "own" | "saved" | "shared";
   questionCount: number;
